@@ -2,6 +2,9 @@ import os
 os.chdir(r"C:\\Users\\mirko\\Desktop\\OOB_vs_Nested_Cross_Validation")
 from src.functions.imports import *
 
+from src.functions.optimization_functions import (nested_optimization,oob_optimization)
+from src.functions.metrics import my_metrics
+
 # ------ dataset preparation -------
 df = pd.read_csv("data\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = "," )
 
@@ -117,12 +120,15 @@ plt.show()
 
 # ----------------------------- Row shuffling ----------------------------
 
+df = pd.read_csv("data\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = "," )
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": list(range(50,1001,50)),
+    "n_estimators": list(range(100,1001,100)),
     "max_depth": [None],
     "min_samples_leaf": [1]
 }
+# others iperparameters to consider: 
+# replace, sample.fraction, mtry, respect.unordered.factors , min.nod.size 
 
 # Consider the last column as the target
 target_name = df.columns[-1]
@@ -135,7 +141,7 @@ multiple_oob_results = {}
 multiple_cv_metrics = {}
 multiple_oob_metrics = {}
 
-n_stime = 30
+n_stime = 50
 prop = 0
 for i in range(n_stime):
     print("="*50)
@@ -200,24 +206,32 @@ for i in range(n_stime):
 cv_all_config = pd.concat(multiple_cv_results,names=["index"]).reset_index(level="index")
 oob_all_config = pd.concat(multiple_oob_results,names=["index"]).reset_index(level="index")
 
-# Save the results
-cv_all_config.to_csv("results//cv_samplesize_training_30times.csv",header=False)
-oob_all_config.to_csv("results//oob_samplesize_training_30times.csv",header=False)
-
-# Read the CSV files
-'''
-cv_all_config = pd.read_csv("results//cv_samplesize_training_30times.csv", keep_default_na=False)
-oob_all_config = pd.read_csv("results//oob_samplesize_training_30times.csv", keep_default_na=False)
-
-
-# Replace NaN values with None
-cv_all_config["max_depth"] = cv_all_config["max_depth"].replace("", None)
-oob_all_config["max_depth"] = oob_all_config["max_depth"].replace("", None)
-'''
-
 # Convert dictionaries of dictionaries into DataFrames
 cv_all_metrics = pd.DataFrame.from_dict(multiple_cv_metrics,orient="index")
 oob_all_metrics = pd.DataFrame.from_dict(multiple_oob_metrics,orient="index")
+
+# Save the results 
+# Create experiment folder based on today's date
+today = datetime.now().strftime("%Y-%m-%d")
+results_dir = os.path.join("results", f"experiment_{today}")
+os.makedirs(results_dir, exist_ok=True)
+
+cv_all_config.to_csv(os.path.join(results_dir, "cv_samplesize_config.csv"), header=False)
+oob_all_config.to_csv(os.path.join(results_dir, "oob_samplesize_config.csv"), header=False)
+cv_all_metrics.to_csv(os.path.join(results_dir, "cv_samplesize_metrics.csv"), header=False)
+oob_all_metrics.to_csv(os.path.join(results_dir, "oob_samplesize_metrics.csv"), header=False)
+
+# Read the CSV files
+'''
+cv_all_config = pd.read_csv("results\\experiment_2026-11-15\\cv_samplesize_config.csv", keep_default_na=False)
+oob_all_config = pd.read_csv("results\\experiment_2026-11-15\\oob_samplesize_config.csv", keep_default_na=False)
+# Replace NaN values with None
+cv_all_config["max_depth"] = cv_all_config["max_depth"].replace("", None)
+oob_all_config["max_depth"] = oob_all_config["max_depth"].replace("", None)
+
+cv_all_metrics = pd.read_csv("results\\experiment_2026-11-15\\cv_samplesize_metrics.csv")
+oob_all_metrics = pd.read_csv("results\\experiment_2026-11-15\\oob_samplesize_metrics.csv")
+'''
 
 # -------------------- Hyperparameter stability --------------------------
 
@@ -250,16 +264,17 @@ for i in multiple_cv_results.values():
 best_oob_config = pd.DataFrame(best_oob_config)
 best_cv_config = pd.DataFrame(best_cv_config)
 
+# Note: max_depth is replaced with NaN rather than None
 freq_oob = (
     best_oob_config
-    .groupby(["configuration", "n_estimators", "max_depth", "min_samples_leaf"],dropna=False)  # Note: max_depth is replaced with NaN rather than None
+    .groupby(["configuration", "n_estimators"],dropna=False)  
     .size()
     .reset_index(name="frequency")
     .sort_values(by="frequency",ascending=False)
 )
 freq_cv = (
     best_cv_config
-    .groupby(["configuration", "n_estimators", "max_depth", "min_samples_leaf"],dropna=False)
+    .groupby(["configuration", "n_estimators"],dropna=False)
     .size()
     .reset_index(name="frequency")
     .sort_values(by="frequency",ascending=False)
@@ -279,7 +294,7 @@ for index, df_grouped in oob_all_config.groupby("index"):
 
 
 ax[0].set(xlabel="N. estimators", ylabel="MCC", title="OOB - Variability across row shuffles")
-ax[0].legend(loc="right", bbox_to_anchor=(1.2, 0.2),ncol=1)
+#ax[0].legend(loc="right", bbox_to_anchor=(1.2, 0.2),ncol=1)
 
 # Nested CV
 for index, df_grouped in cv_all_config.groupby("index"):
@@ -290,6 +305,68 @@ ax[1].set(xlabel="N. estimators", ylabel="MCC", title="Nested CV - Variability a
 
 plt.tight_layout()
 plt.show()
+
+# does the bias is costant ?
+# with this data you can calculate the bias for each configuration to understand whether is costant or not
+# you need an average measure for each configuration 
+
+# Merge OOB and CV results
+bias_df = oob_all_config.merge(
+    cv_all_config,
+    on=["index", "n_estimators"],
+    suffixes=("_oob", "_cv")
+)
+
+# Calculate bias
+bias_df["bias"] = (
+    bias_df["oob_training_mcc"] -
+    bias_df["mean_training_mcc"]
+)
+
+
+bias_summary = bias_df.groupby("n_estimators")["bias"].agg(
+    ["mean", "std"]
+).reset_index()
+
+fig, ax = plt.subplots(figsize=(9, 6))
+
+ax.plot(
+    bias_summary["n_estimators"],
+    bias_summary["mean"],
+    marker="o",
+    label="Mean bias"
+)
+
+ax.fill_between(
+    bias_summary["n_estimators"],
+    bias_summary["mean"] - bias_summary["std"],
+    bias_summary["mean"] + bias_summary["std"],
+    alpha=0.2,
+    label="± 1 SD"
+)
+
+ax.axhline(0, color="black", linestyle="--", alpha=0.7)
+
+ax.set(
+    xlabel="N. estimators",
+    ylabel="Bias (OOB - Nested CV)",
+    title="Mean bias across row shuffles"
+)
+
+ax.legend()
+plt.tight_layout()
+plt.show()
+
+from scipy.stats import linregress
+
+result = linregress(
+    bias_df["n_estimators"],
+    bias_df["bias"]
+)
+
+print(f"Slope: {result.slope:.6f}")
+print(f"R-squared: {result.rvalue**2:.4f}")
+print(f"P-value: {result.pvalue:.6f}")
 
 # ------------------- Metric estimation --------------------------
 # Calculate the metrics for each training run and then compute their average
