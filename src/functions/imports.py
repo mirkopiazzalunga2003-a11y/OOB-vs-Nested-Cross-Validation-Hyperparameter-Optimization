@@ -2,13 +2,17 @@
 
 import importlib.util
 import subprocess
+from datetime import datetime
 import sys
 
 libraries = {
     "pandas": "pandas",
     "numpy": "numpy",
     "sklearn": "scikit-learn",
-    "codecarbon": "codecarbon"
+    "codecarbon": "codecarbon",
+    "cpuinfo": "py-cpuinfo",
+    "matplotlib": "matplotlib",
+    "seaborn": "seaborn"
 }
 
 for library, package in libraries.items():
@@ -26,6 +30,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
+from datetime import datetime
 
 # MACHINE LEARNING
 
@@ -40,40 +45,42 @@ from sklearn.model_selection import (
 )
 
 from sklearn.metrics import matthews_corrcoef
-
 from sklearn.ensemble import RandomForestClassifier
 
+# CPU INFORMATION
+
+import cpuinfo
+
+print("CPU model:", cpuinfo.get_cpu_info().get("brand_raw"))
+
 # ENERGY CONSUMPTION
-import os        
-import pathlib   
+
+import os
+import pathlib
+
+# Add PowerShell to PATH
 
 powershell_path = (
-    pathlib.Path(                                       
-        os.environ.get("SystemRoot", r"C:\Windows"))     
+    pathlib.Path(os.environ.get("SystemRoot", r"C:\Windows"))
     / "System32"
     / "WindowsPowerShell"
     / "v1.0"
     / "powershell.exe"
 )
 
-os.environ["PATH"] = (               
-    str(powershell_path.parent)
-    + os.pathsep
-    + os.environ.get("PATH", "")
-)
+if powershell_path.exists():
+    os.environ["PATH"] = (
+        str(powershell_path.parent)
+        + os.pathsep
+        + os.environ.get("PATH", "")
+    )
 
 print("PowerShell found:", powershell_path.exists())
 
+# CodeCarbon configuration
 from codecarbon import EmissionsTracker
-
-# only CRITICAL 
 
 import logging
 logging.getLogger("codecarbon").setLevel(logging.CRITICAL)
-
-# MY FUNCTIONS 
-from src.functions.metrics import my_metrics
-from src.functions.optimization_functions import nested_optimization
-from src.functions.optimization_functions import oob_optimization
 
 print("All libraries successfully imported")

@@ -1,9 +1,9 @@
 import os
-os.chdir(r"C:\\\Users\\\mirko\\\Desktop\\\cross-validation-research")
+os.chdir(r"C:\\Users\\mirko\\Desktop\\OOB_vs_Nested_Cross_Validation")
 from src.functions.imports import *
 
 # ------ dataset preparation -------
-df = pd.read_csv("data\\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = "," )
+df = pd.read_csv("data\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = "," )
 
 y = df.iloc[:,-1]
 X = df.iloc[:,:-1]
