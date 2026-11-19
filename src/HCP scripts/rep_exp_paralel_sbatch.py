@@ -1,4 +1,5 @@
-# add libraries
+# PYTHON CODE RELATED TO THE FILE "paralel_sbatch.sh"
+
 # CHECK AND INSTALL LIBRARIES
 
 import importlib.util

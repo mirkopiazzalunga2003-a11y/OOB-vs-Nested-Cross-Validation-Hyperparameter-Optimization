@@ -154,13 +154,13 @@ oob_all_metrics.to_csv(os.path.join(results_dir, "oob_samplesize_metrics.csv"), 
 
 # Read the CSV files
 '''
-cv_all_config = pd.read_csv("results\\experiment_2026-11-15\\cv_samplesize_config.csv", keep_default_na=False)
+ncv_all_config = pd.read_csv("results\\experiment_2026-11-15\\cv_samplesize_config.csv", keep_default_na=False)
 oob_all_config = pd.read_csv("results\\experiment_2026-11-15\\oob_samplesize_config.csv", keep_default_na=False)
 # Replace NaN values with None
-cv_all_config["max_depth"] = cv_all_config["max_depth"].replace("", None)
+ncv_all_config["max_depth"] = ncv_all_config["max_depth"].replace("", None)
 oob_all_config["max_depth"] = oob_all_config["max_depth"].replace("", None)
 
-cv_all_metrics = pd.read_csv("results\\experiment_2026-11-15\\cv_samplesize_metrics.csv")
+ncv_all_metrics = pd.read_csv("results\\experiment_2026-11-15\\cv_samplesize_metrics.csv")
 oob_all_metrics = pd.read_csv("results\\experiment_2026-11-15\\oob_samplesize_metrics.csv")
 '''
 
@@ -179,6 +179,7 @@ prop / n_stime
 best_oob_config = []
 best_ncv_config = []
 
+# this code should be done on the df not on th edictionary for more reproductibility
 for i in multiple_oob_results.values():
     best_oob_config.append(i.loc[0, [
         "configuration",
