@@ -8,15 +8,10 @@ from src.functions.metrics import my_metrics
 # ------ dataset preparation -------
 df = pd.read_csv("data\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = "," )
 
-y = df.iloc[:,-1]
-X = df.iloc[:,:-1]
-
 # ----------------------------- Row shuffling ----------------------------
-
-df = pd.read_csv("data\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = "," )
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": list(range(100,201,100)),
+    "n_estimators": list(range(100,1001,100)),
     "max_depth": [None],
     "min_samples_leaf": [1]
 }
@@ -36,12 +31,12 @@ multiple_oob_metrics = {}
 prop = 0
 
 # Parameters 
-n_stime = 2
+n_stime = 50
 k = 5
 
 for i in range(n_stime):
     print("="*50)
-    print(f"Experiment: {i}")
+    print(f"Experiment: {i}/{n_stime}")
 
     # Shuffle the rows
     df = df.sample(frac=1, random_state=seed).reset_index(drop=True)
@@ -174,6 +169,8 @@ oob_all_metrics = pd.read_csv("results\\experiment_2026-11-15\\oob_samplesize_me
 # Check whether OOB optimization leads to similar configurations
 # Proportion of cases in which the same values are obtained with OOB and CV
 prop / n_stime
+# this metrics decrease as the increase of number of configurations
+# it could be better to understand better functions to analyze the stability
 
 # Would it make sense to consider the ranking of configurations in general, rather than only the overlap between optimal configurations?
 

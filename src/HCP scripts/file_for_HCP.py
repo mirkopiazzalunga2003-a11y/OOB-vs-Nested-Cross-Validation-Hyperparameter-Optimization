@@ -1,3 +1,5 @@
+# First try for HCP 
+
 # codice per cluster
 from sklearn.model_selection import ParameterGrid
 from sklearn.model_selection import KFold
@@ -163,7 +165,9 @@ X_train, X_test, y_train, y_test = train_test_split(
     random_state=42
 )
 
+
 # numero di configurazioni 
+'''
 param_grid = {
     "n_estimators": [100,200,500,1000],            # 4
     "max_depth": [None,5,10,15,20],                # 5
@@ -173,8 +177,8 @@ param_grid = {
     "criterion" :["gini"]                          # 1
 }
 # numero di combinazioni = 500
-
 '''
+
 # configurazione di prova
 param_grid ={
     "n_estimators": list(range(50,201,50)),
@@ -183,7 +187,7 @@ param_grid ={
     "max_features" : ["sqrt"],
     "criterion" :["gini"]
     }
-'''
+
 
 seeds = list(range(100, 1600, 100))
 

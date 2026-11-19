@@ -1,11 +1,11 @@
 #!/bin/bash
-#SBATCH --account=m.piazzalunga-thesis
+#SBATCH --account=thales
 #SBATCH --job-name=oob_nested_cv
 #SBATCH --partition=thales01
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
-#SBATCH --time=08:00:00
+#SBATCH --time=16:00:00
 #SBATCH --output=job_logs/out_test_%x_%j.out
 #SBATCH --error=job_logs/out_err_%x_%j.err
 
@@ -28,9 +28,11 @@ echo "START: $(date)"
 echo “ ============================ “ 
 
 # Esecuzione effettiva del codice Python 
-python src/file_per_HCP.py
+python src/repeated_experiment_for_HCP.py
 
 echo "================================"
 echo "JOB COMPLETED"
 echo "END: $(date)"
 echo "================================"
+
+# partition non corretto oppure nome
