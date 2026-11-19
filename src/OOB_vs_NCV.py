@@ -11,119 +11,12 @@ df = pd.read_csv("data\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = ",
 y = df.iloc[:,-1]
 X = df.iloc[:,:-1]
 
-# Consider the analysis on a single split
-# Split the data
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y,
-    test_size=0.2,
-    random_state=42
-)
-
-# Number of configurations
-param_grid = {
-    "n_estimators": list(range(50,201,50)),
-    "max_depth": [None],
-    "min_samples_leaf": [1]
-}
-
-cv_results = nested_optimization(X_train,y_train,param_grid, loss_function = matthews_corrcoef,
-    seed = 11,k_fold = 5)
-
-oob_results = oob_optimization(X_train,y_train,param_grid, loss_function = matthews_corrcoef,
-    seed = 11)
-
-# ---- Results ------
-print(cv_results.iloc[:,0:5])
-print(oob_results.iloc[:,0:5])
-
-cv_results.to_csv("results//cv_samplesize_training.csv",index=False)
-oob_results.to_csv("results//oob_samplesize_training.csv",index=False)
-
-# read saved csv
-'''
-cv_results = pd.read_csv("results//cv_samplesize_training.csv", keep_default_na=False)
-oob_results = pd.read_csv("results//oob_samplesize_training.csv", keep_default_na=False)
-
-# Replace NaN values with None
-cv_results["max_depth"] = cv_results["max_depth"].replace("", None)
-oob_results["max_depth"] = oob_results["max_depth"].replace("", None)
-'''
-# ----- Out-of-sample errors -------
-
-# Use the hyperparameters selected by the two methods
-model_cv = RandomForestClassifier(
-    max_depth = cv_results.loc[0,"max_depth"],
-    min_samples_leaf = cv_results.loc[0,"min_samples_leaf"],
-    n_estimators = cv_results.loc[0,"n_estimators"],
-    random_state = 50
-)
-model_oob = RandomForestClassifier(
-    max_depth = oob_results.loc[0,"max_depth"],
-    min_samples_leaf = oob_results.loc[0,"min_samples_leaf"],
-    n_estimators = oob_results.loc[0,"n_estimators"],
-    random_state = 50
-)
-
-model_cv.fit(X_train,y_train)
-model_oob.fit(X_train,y_train)
-
-y_pred_cv = model_cv.predict(X_test)
-y_pred_oob = model_oob.predict(X_test)
-
-y_score_cv = model_cv.predict_proba(X_test)[:,1]
-y_score_oob = model_oob.predict_proba(X_test)[:,1]
-
-metrics_cv = my_metrics(y_test, y_pred_cv, y_score_cv)
-metrics_oob = my_metrics(y_test, y_pred_oob, y_score_oob)
-
-df_metrics = pd.DataFrame({"CV":metrics_cv,"OOB":metrics_oob})
-
-print(df_metrics)
-
-# ----- Graphical analysis ------
-
-# Comparison of the metrics
-ax = df_metrics[["CV", "OOB"]].plot(
-    kind="bar",
-    figsize=(12, 6),
-    width=0.8
-)
-
-ax.set_title("Performance comparison: CV vs OOB")
-ax.set_ylabel("Metric value")
-ax.set_xlabel("Metric")
-ax.set_ylim(0, 1)
-ax.legend(title="Method")
-plt.xticks(rotation=60, ha="right")
-plt.tight_layout()
-plt.show()
-
-# Check the variability of the in-sample estimates of the selected loss function
-fig, ax = plt.subplots(figsize=(10, 6))
-
-oob_results_plot = oob_results.sort_values("n_estimators")
-cv_results_plot = cv_results.sort_values("n_estimators")
-
-ax.plot(oob_results_plot["n_estimators"],oob_results_plot["oob_training_mcc"],
-    color="blue", label="OOB", alpha=0.7)
-
-ax.plot(cv_results_plot["n_estimators"],cv_results_plot["mean_training_mcc"],
-    color="orange",label="Cross-Validation", alpha=0.7)
-
-ax.set_xlabel("N. estimators")
-ax.set_ylabel("Training MCC")
-ax.set_title("Training MCC: OOB vs Cross-Validation")
-ax.legend()
-ax.grid(alpha = 0.5)
-plt.tight_layout()
-plt.show()
-
 # ----------------------------- Row shuffling ----------------------------
 
 df = pd.read_csv("data\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = "," )
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": list(range(100,1001,100)),
+    "n_estimators": list(range(100,201,100)),
     "max_depth": [None],
     "min_samples_leaf": [1]
 }
@@ -135,14 +28,17 @@ target_name = df.columns[-1]
 cols = list(df.columns)
 seed = 11
 
-multiple_cv_results = {}
+multiple_ncv_results = {}
 multiple_oob_results = {}
 
-multiple_cv_metrics = {}
+multiple_ncv_metrics = {}
 multiple_oob_metrics = {}
-
-n_stime = 50
 prop = 0
+
+# Parameters 
+n_stime = 2
+k = 5
+
 for i in range(n_stime):
     print("="*50)
     print(f"Experiment: {i}")
@@ -164,23 +60,53 @@ for i in range(n_stime):
         test_size=0.2,
         random_state=seed)
 
-    multiple_cv_results[i] = nested_optimization(X_train,y_train,param_grid, loss_function = matthews_corrcoef,
-        seed = 11,k_fold = 5)
+    # initialize CodeCarbon tracker for Nested CV
+    tracker_ncv = EmissionsTracker(
+        tracking_mode="process",  
+        measure_power_secs=1,     
+        log_level= "CRITICAL",    
+        save_to_file=False,
+        allow_multiple_runs=True
+    )
+    tracker_ncv.start()
+
+    # Run the experiment for NCV
+    multiple_ncv_results[i] = nested_optimization(X_train,y_train,param_grid, loss_function = matthews_corrcoef,
+        seed = 11,k_fold = k)
+
+    # save CodeCarbon data
+    tracker_ncv.stop()
+    emission_data_ncv = tracker_ncv.final_emissions_data
     print("CV completed")
 
+    # initialize CodeCarbon tracker for OOB
+    tracker_oob = EmissionsTracker(
+        tracking_mode="process",  
+        measure_power_secs=1,     
+        log_level= "CRITICAL",    
+        save_to_file=False,
+        allow_multiple_runs=True
+    )
+    tracker_oob.start()
+
+    # Run the experiment for oob
     multiple_oob_results[i] = oob_optimization(X_train,y_train,param_grid, loss_function = matthews_corrcoef,
     seed = 11)
+
+    # save CodeCarbon data
+    tracker_oob.stop()
+    emission_data_oob = tracker_oob.final_emissions_data
     print("OOB completed")
 
-    if multiple_cv_results[i].loc[0,"configuration"] == multiple_oob_results[i].loc[0,"configuration"]:
+    if multiple_ncv_results[i].loc[0,"configuration"] == multiple_oob_results[i].loc[0,"configuration"]:
         prop += 1
 
     # Calculate the metrics
     print("Calculating metrics")
-    model_cv = RandomForestClassifier(
-    max_depth = multiple_cv_results[i].loc[0,"max_depth"],
-    min_samples_leaf = multiple_cv_results[i].loc[0,"min_samples_leaf"],
-    n_estimators = multiple_cv_results[i].loc[0,"n_estimators"],
+    model_ncv = RandomForestClassifier(
+    max_depth = multiple_ncv_results[i].loc[0,"max_depth"],
+    min_samples_leaf = multiple_ncv_results[i].loc[0,"min_samples_leaf"],
+    n_estimators = multiple_ncv_results[i].loc[0,"n_estimators"],
     random_state = seed
     )
     model_oob = RandomForestClassifier(
@@ -190,24 +116,34 @@ for i in range(n_stime):
         random_state = seed
     )
 
-    model_cv.fit(X_train,y_train)
+    model_ncv.fit(X_train,y_train)
     model_oob.fit(X_train,y_train)
 
-    y_pred_cv = model_cv.predict(X_test)
+    y_pred_ncv = model_ncv.predict(X_test)
     y_pred_oob = model_oob.predict(X_test)
 
-    y_score_cv = model_cv.predict_proba(X_test)[:,1]
+    y_score_ncv = model_ncv.predict_proba(X_test)[:,1]
     y_score_oob = model_oob.predict_proba(X_test)[:,1]
 
-    multiple_cv_metrics[i] = my_metrics(y_test, y_pred_cv, y_score_cv)
+    multiple_ncv_metrics[i] = my_metrics(y_test, y_pred_ncv, y_score_ncv)
     multiple_oob_metrics[i] = my_metrics(y_test, y_pred_oob, y_score_oob)
 
+    # add emission data
+    r=10
+    multiple_ncv_metrics[i]["energy_wh"] = np.round(emission_data_ncv.energy_consumed * 1000, r)
+    multiple_ncv_metrics[i]["emissions_g_co2eq"] = np.round(emission_data_ncv.emissions * 1000, r)
+    multiple_ncv_metrics[i]["duration_s"] = np.round(emission_data_ncv.duration, r)
+
+    multiple_oob_metrics[i]["energy_wh"] = np.round(emission_data_oob.energy_consumed * 1000, r)
+    multiple_oob_metrics[i]["emissions_g_co2eq"] = np.round(emission_data_oob.emissions * 1000, r)
+    multiple_oob_metrics[i]["duration_s"] = np.round(emission_data_oob.duration, r)
+
 # Convert dictionaries of DataFrames into DataFrames
-cv_all_config = pd.concat(multiple_cv_results,names=["index"]).reset_index(level="index")
+ncv_all_config = pd.concat(multiple_ncv_results,names=["index"]).reset_index(level="index")
 oob_all_config = pd.concat(multiple_oob_results,names=["index"]).reset_index(level="index")
 
 # Convert dictionaries of dictionaries into DataFrames
-cv_all_metrics = pd.DataFrame.from_dict(multiple_cv_metrics,orient="index")
+ncv_all_metrics = pd.DataFrame.from_dict(multiple_ncv_metrics,orient="index")
 oob_all_metrics = pd.DataFrame.from_dict(multiple_oob_metrics,orient="index")
 
 # Save the results 
@@ -216,9 +152,9 @@ today = datetime.now().strftime("%Y-%m-%d")
 results_dir = os.path.join("results", f"experiment_{today}")
 os.makedirs(results_dir, exist_ok=True)
 
-cv_all_config.to_csv(os.path.join(results_dir, "cv_samplesize_config.csv"), header=False)
+ncv_all_config.to_csv(os.path.join(results_dir, "ncv_samplesize_config.csv"), header=False)
 oob_all_config.to_csv(os.path.join(results_dir, "oob_samplesize_config.csv"), header=False)
-cv_all_metrics.to_csv(os.path.join(results_dir, "cv_samplesize_metrics.csv"), header=False)
+ncv_all_metrics.to_csv(os.path.join(results_dir, "ncv_samplesize_metrics.csv"), header=False)
 oob_all_metrics.to_csv(os.path.join(results_dir, "oob_samplesize_metrics.csv"), header=False)
 
 # Read the CSV files
@@ -244,7 +180,7 @@ prop / n_stime
 # Consistency of OOB and CV estimates: how often are the same configurations obtained?
 # How many configurations are identical, and if so, which ones?
 best_oob_config = []
-best_cv_config = []
+best_ncv_config = []
 
 for i in multiple_oob_results.values():
     best_oob_config.append(i.loc[0, [
@@ -253,8 +189,8 @@ for i in multiple_oob_results.values():
         "max_depth",
         "min_samples_leaf"
     ]])
-for i in multiple_cv_results.values():
-    best_cv_config.append(i.loc[0, [
+for i in multiple_ncv_results.values():
+    best_ncv_config.append(i.loc[0, [
         "configuration",
         "n_estimators",
         "max_depth",
@@ -262,7 +198,7 @@ for i in multiple_cv_results.values():
     ]])
 
 best_oob_config = pd.DataFrame(best_oob_config)
-best_cv_config = pd.DataFrame(best_cv_config)
+best_ncv_config = pd.DataFrame(best_ncv_config)
 
 # Note: max_depth is replaced with NaN rather than None
 freq_oob = (
@@ -272,8 +208,8 @@ freq_oob = (
     .reset_index(name="frequency")
     .sort_values(by="frequency",ascending=False)
 )
-freq_cv = (
-    best_cv_config
+freq_ncv = (
+    best_ncv_config
     .groupby(["configuration", "n_estimators"],dropna=False)
     .size()
     .reset_index(name="frequency")
@@ -283,7 +219,7 @@ freq_cv = (
 # If max_depth should contain None instead of NaN
 # freq_oob["max_depth"] = (freq_oob["max_depth"].fillna("None"))
 print(freq_oob)
-print(freq_cv)
+print(freq_ncv)
 
 # Plot the different configurations
 fig, ax = plt.subplots(2, 1, figsize=(8, 14))
@@ -297,7 +233,7 @@ ax[0].set(xlabel="N. estimators", ylabel="MCC", title="OOB - Variability across 
 #ax[0].legend(loc="right", bbox_to_anchor=(1.2, 0.2),ncol=1)
 
 # Nested CV
-for index, df_grouped in cv_all_config.groupby("index"):
+for index, df_grouped in ncv_all_config.groupby("index"):
     ax[1].plot(sorted(df_grouped["n_estimators"]), df_grouped["mean_training_mcc"], alpha=0.7, label=f"Index {index}")
 
 
@@ -306,13 +242,35 @@ ax[1].set(xlabel="N. estimators", ylabel="MCC", title="Nested CV - Variability a
 plt.tight_layout()
 plt.show()
 
+'''
+# Check the variability of the in-sample estimates of the selected experiment, to review
+fig, ax = plt.subplots(figsize=(10, 6))
+
+oob_results_plot = oob_results.sort_values("n_estimators")
+ncv_results_plot = ncv_results.sort_values("n_estimators")
+
+ax.plot(oob_results_plot["n_estimators"],oob_results_plot["oob_training_mcc"],
+    color="blue", label="OOB", alpha=0.7)
+
+ax.plot(ncv_results_plot["n_estimators"],ncv_results_plot["mean_training_mcc"],
+    color="orange",label="Nested Cross-Validation", alpha=0.7)
+
+ax.set_xlabel("N. estimators")
+ax.set_ylabel("Training MCC")
+ax.set_title("Training MCC: OOB vs Nested Cross-Validation")
+ax.legend()
+ax.grid(alpha = 0.5)
+plt.tight_layout()
+plt.show()
+'''
+
 # does the bias is costant ?
 # with this data you can calculate the bias for each configuration to understand whether is costant or not
 # you need an average measure for each configuration 
 
 # Merge OOB and CV results
 bias_df = oob_all_config.merge(
-    cv_all_config,
+    ncv_all_config,
     on=["index", "n_estimators"],
     suffixes=("_oob", "_cv")
 )
@@ -370,34 +328,66 @@ print(f"P-value: {result.pvalue:.6f}")
 
 # ------------------- Metric estimation --------------------------
 # Calculate the metrics for each training run and then compute their average
-cv_all_metrics.mean()
+ncv_all_metrics.mean()
 oob_all_metrics.mean()
 
 df_metrics = pd.DataFrame({
-    "CV_mean":cv_all_metrics.mean(),
+    "NCV_mean":ncv_all_metrics.mean(),
     "OOB_mean":oob_all_metrics.mean(),
-    "CV_std":cv_all_metrics.std(),
+    "NCV_std":ncv_all_metrics.std(),
     "OOB_std":oob_all_metrics.std(),})
 
 print(df_metrics)
 
 # Comparison of the average metric values
-ax = df_metrics[["CV_mean", "OOB_mean"]].plot(
-    kind="bar",
-    figsize=(12, 6),
-    width=0.8
-)
+# emissions data are not between 0 and 1 
+ax = df_metrics.loc[
+    ["accuracy", "sensitivity", "specifity", "precision", "npv",
+     "F1 score", "MCC", "Cohen's kappa", "ROC AUC", "PR AUC"],
+    ["NCV_mean", "OOB_mean"]
+].plot(kind="bar", figsize=(12, 6), width=0.8)
 
-# On average, the results are similar, with OOB performing slightly better
-# A lower standard deviation is also observed
-
-ax.set_title("Performance comparison: CV vs OOB")
+ax.set_title("Predictive performance: Nested CV vs OOB")
 ax.set_ylabel("Metric value")
 ax.set_xlabel("Metric")
 ax.set_ylim(0, 1)
 ax.legend(title="Method")
-plt.xticks(rotation=60, ha="right")
+
+plt.xticks(rotation=45, ha="right")
 plt.tight_layout()
 plt.show()
+# On average, the results are similar, with OOB performing slightly better
+# A lower standard deviation is also observed
+
+# There are different scale 
+fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+
+for ax, metric, title, ylabel in zip(
+    axes,
+    ["energy_wh", "emissions_g_co2eq", "duration_s"],
+    ["Energy consumption", "CO₂ emissions", "Execution time"],
+    ["Energy (Wh)", "Emissions (g CO₂eq)", "Duration (s)"]
+):
+    df_metrics.loc[metric, ["NCV_mean", "OOB_mean"]].plot(
+        kind="bar",
+        ax=ax,
+        color=["steelblue", "darkorange"],
+        legend=False
+    )
+
+    ax.set_title(title)
+    ax.set_ylabel(ylabel)
+    ax.set_xlabel("")
+    ax.tick_params(axis="x", rotation=0)
+
+axes[0].legend(
+    ["NCV", "OOB"],
+    title="Method",
+    loc="upper right"
+)
+
+plt.tight_layout()
+plt.show()
+
 
 # Check whether the same values are obtained on average when considering the optimal configurations
