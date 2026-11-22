@@ -6,14 +6,14 @@ from src.functions.optimization_functions import (nested_optimization,oob_optimi
 from src.functions.metrics import my_metrics
 
 # ------ dataset preparation -------
-df = pd.read_csv("data\\Utrecht2019_dataset_plos_one_0222717_s001.csv", sep = "," )
+df = pd.read_csv("data\\journal.pone.0158570_S2File_depression_heart_failure.csv", sep = "," )
 target_name = df.columns[-1]
 cols = list(df.columns)
 seed = 11
 
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": list(range(100,201,100)),
+    "n_estimators": list(range(100,401,100)),
     "max_depth": [None],
     "min_samples_leaf": [1]
 }
@@ -29,7 +29,7 @@ multiple_ncv_metrics = {}
 multiple_oob_metrics = {}
 
 # Parameters 
-n_stime = 1
+n_stime = 5
 
 # nested cross validation
 # nested k fold 
@@ -120,6 +120,9 @@ for i in range(n_stime):
     y_pred_ncv = np.concatenate(y_pred_ncv)
     y_score_ncv = np.concatenate(y_score_ncv)
 
+    #cm = confusion_matrix(y_test, y_pred_ncv, labels=[0, 1])
+    #print(cm)
+
     # --------------- OOB OPTIMIZATION ---------------------
     # initialize CodeCarbon tracker for OOB
     tracker_oob = EmissionsTracker(
@@ -131,7 +134,7 @@ for i in range(n_stime):
     )
     tracker_oob.start()
 
-    print(f"   ","="*20)
+    print("   ","="*20)
     for k, (train_index, val_index) in enumerate(outer_splits):
         
         print(f"    Fold: {k+1}/{outer_k} of OOB")
@@ -170,8 +173,12 @@ for i in range(n_stime):
     y_pred_oob = np.concatenate(y_pred_oob)
     y_score_oob = np.concatenate(y_score_oob)
 
+    #cm = confusion_matrix(y_test, y_pred_oob, labels=[0, 1])
+    #print(cm)
+
     # --------------- METRICS ----------------------
-    print("Calculating metrics")
+    print("   ","="*20)
+    print("    Calculating metrics")
     # metrics out of for cycle
     multiple_ncv_metrics[i] = my_metrics(y_test, y_pred_ncv, y_score_ncv)
     multiple_oob_metrics[i] = my_metrics(y_test, y_pred_oob, y_score_oob)
@@ -191,13 +198,13 @@ for i in range(n_stime):
 ncv_all_config = pd.concat(
     {(i, k): df for i, folds in multiple_ncv_results.items()
      for k, df in folds.items()},
-    names=["experiment", "fold"]
+    names=["index", "fold"]
 ).reset_index()
 
 oob_all_config = pd.concat(
     {(i, k): df for i, folds in multiple_oob_results.items()
      for k, df in folds.items()},
-    names=["experiment", "fold"]
+    names=["index", "fold"]
 ).reset_index()
 
 # Convert dictionaries of dictionaries into DataFrames

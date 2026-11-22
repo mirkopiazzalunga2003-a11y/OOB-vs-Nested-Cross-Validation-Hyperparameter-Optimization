@@ -5,9 +5,67 @@ from src.functions.imports import *
 from src.functions.optimization_functions import (nested_optimization,oob_optimization)
 from src.functions.metrics import my_metrics
 
+# read all the csv 
+base_path = Path("results/cluster_experiment_data/n_estim_train_split")
+
+# dictionary with all metrics datasets
+ncv_all_dataset_metrics = {
+    f.stem.replace("ncv_metrics_", ""): pd.read_csv(f)
+    for f in (base_path / "ncv").glob("ncv_metrics_*.csv")
+}
+
+oob_all_dataset_metrics = {
+    f.stem.replace("oob_metrics_", ""): pd.read_csv(f)
+    for f in (base_path / "oob").glob("oob_metrics_*.csv")
+}
+
+# dictionary with all configurations datasets
+ncv_all_dataset_config = {
+    f.stem.replace("ncv_configuration_", ""): pd.read_csv(f)
+    for f in (base_path / "ncv").glob("ncv_configuration_*.csv")
+}
+
+oob_all_dataset_config = {
+    f.stem.replace("oob_configuration_", ""): pd.read_csv(f)
+    for f in (base_path / "oob").glob("oob_configuration_*.csv")
+}
+
+
+datasets_name = [
+    "dataset_10_7717_peerj_5665_d",
+    "dataset_dataset_belgrade2021",
+    "dataset_dataset_taipei2018_c",
+    "dataset_journal.pone.0148699",
+    "dataset_journal.pone.0158570",
+    "dataset_journal.pone.0175818",
+    "dataset_munich2019_dataset_p",
+    "dataset_sepsis_mimic_iv_gith",
+    "dataset_takashi2019_diabetes",
+    "dataset_utrecht2019_dataset_",
+]
+
+dataset_index = 3
 # read csv files for metrics
-ncv_all_metrics = pd.read_csv("results\\cluster_experiment_data\\n_estim_train_split\\ncv\\ncv_metrics_dataset_takashi2019_diabetes.csv")
-oob_all_metrics = pd.read_csv("results\\cluster_experiment_data\\n_estim_train_split\\oob\\oob_metrics_dataset_takashi2019_diabetes.csv")
+ncv_all_metrics = ncv_all_dataset_metrics[datasets_name[dataset_index]]
+oob_all_metrics = oob_all_dataset_metrics[datasets_name[dataset_index]]
+# Read the CSV files
+ncv_all_config = ncv_all_dataset_config[datasets_name[dataset_index]]
+oob_all_config = oob_all_dataset_config[datasets_name[dataset_index]]
+
+# Replace NaN values with None
+ncv_all_config["max_depth"] = ncv_all_config["max_depth"].replace("NaN", None)
+oob_all_config["max_depth"] = oob_all_config["max_depth"].replace("NaN", None)
+
+# problemi osservati 
+# valori NAN per dataset: 1, 
+# facendo analisi manuali si osserva come si va ad ottenere sempre previsioni corrette per la classe 1,
+# 0 per tutti gli altri valori della confusion matrix
+
+# valori specifity e precision pari a 1 per dataset : 4 
+# si va a prevedere perfettamente le due classi andando ad aveere FP e FN bassissimi nella maggior parte dei casi 
+
+# cose positive! 
+# in tutti i dataset oob optmization va ad ottenere risultati migliori con duration ed energia nettamente minore
 
 # ------------------- Metrics estimation --------------------------
 # Calculate the metrics for each training run and then compute their average
@@ -17,8 +75,11 @@ df_metrics = pd.DataFrame({
     "OOB_mean":oob_all_metrics.mean(),
     "NCV_std":ncv_all_metrics.std(),
     "OOB_std":oob_all_metrics.std(),})
+df_metrics["difference"] = df_metrics["NCV_mean"] - df_metrics["OOB_mean"]
+df_metrics["relative_difference"] = df_metrics["NCV_mean"] / df_metrics["OOB_mean"]
 
 print(df_metrics)
+
 
 # Comparison of the average metric values
 # emissions data are not between 0 and 1 
@@ -47,8 +108,6 @@ performance_metrics = [
     "accuracy", "sensitivity", "specifity", "precision", "npv",
     "F1 score", "MCC", "Cohen's kappa", "ROC AUC", "PR AUC"]
 df_performance = df_metrics.loc[performance_metrics].copy()
-
-df_performance["difference"] = df_performance["NCV_mean"] - df_performance["OOB_mean"]
 
 df_performance["covariance"] = [ncv_all_metrics[col].cov(oob_all_metrics[col])
     for col in performance_metrics]
@@ -92,18 +151,18 @@ def stats_values(data,gdl,alternative = "two_sided"):
 
         critical_value = t.ppf(0.95, df=gdl)
 
-        df_metrics["ci_lower"] = (
-            df_metrics["difference"]
-            - critical_value * df_metrics["se_difference"])
+        data["ci_lower"] = (
+            data["difference"]
+            - critical_value * data["se_difference"])
 
-        df_metrics["ci_upper"] = (
-            df_metrics["difference"]
-            + critical_value * df_metrics["se_difference"])
+        data["ci_upper"] = (
+            data["difference"]
+            + critical_value * data["se_difference"])
 
     else:
         raise ValueError("Alternative not valid")
 
-stats_values(df_performance, R-1,alternative = "oob_better")
+stats_values(df_performance, R-1,alternative = "two_sided")
 print(df_performance[[
     "NCV_mean", "OOB_mean",
     "difference", "t_statistic", "p_value", "ci_lower", "ci_upper"
@@ -111,18 +170,9 @@ print(df_performance[[
 
 
 # -------------------- Hyperparameter stability --------------------------
-# Read the CSV files
-ncv_all_config = pd.read_csv("results\\cluster_experiment_data\\n_estim_train_split\\ncv\\ncv_configuration_dataset_takashi2019_diabetes.csv", keep_default_na=False)
-oob_all_config = pd.read_csv("results\\cluster_experiment_data\\n_estim_train_split\\oob\\oob_configuration_dataset_takashi2019_diabetes.csv", keep_default_na=False)
-
-# Replace NaN values with None
-ncv_all_config["max_depth"] = ncv_all_config["max_depth"].replace("", None)
-oob_all_config["max_depth"] = oob_all_config["max_depth"].replace("", None)
 
 # Consistency of OOB and CV estimates: how often are the same configurations obtained?
 # How many configurations are identical, and if so, which ones?
-best_oob_config = []
-best_ncv_config = []
 
 # grouped by index and fold, best configuration in all folds and n_estim
 best_ncv_config = ncv_all_config.groupby(["index", "fold"]).first()[

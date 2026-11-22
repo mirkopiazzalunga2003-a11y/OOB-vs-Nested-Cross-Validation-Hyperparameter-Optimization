@@ -397,7 +397,7 @@ seed = 11
 
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": list(range(100,3001,200)),
+    "n_estimators": list(range(100,2001,200)),
     "max_depth": [None],
     "min_samples_leaf": [1]
 }
@@ -420,7 +420,7 @@ inner_k = 5
 outer_k = 5
 
 # top 10 configurations
-top_n = 10
+top_n = None
 
 # df multiple ncv_results have top_n * outer_k * n_stime rows
 
@@ -559,7 +559,8 @@ for i in range(n_stime):
     y_score_oob = np.concatenate(y_score_oob)
 
     # --------------- METRICS ----------------------
-    print("Calculating metrics", flush=True)
+    print("   ","="*20, flush=True)
+    print("    Calculating metrics", flush=True)
     # metrics out of for cycle
     multiple_ncv_metrics[i] = my_metrics(y_test, y_pred_ncv, y_score_ncv)
     multiple_oob_metrics[i] = my_metrics(y_test, y_pred_oob, y_score_oob)
@@ -579,13 +580,13 @@ for i in range(n_stime):
 ncv_all_config = pd.concat(
     {(i, k): df for i, folds in multiple_ncv_results.items()
      for k, df in folds.items()},
-    names=["experiment", "fold"]
+    names=["index", "fold"]
 ).reset_index()
 
 oob_all_config = pd.concat(
     {(i, k): df for i, folds in multiple_oob_results.items()
      for k, df in folds.items()},
-    names=["experiment", "fold"]
+    names=["index", "fold"]
 ).reset_index()
 
 # Convert dictionaries of dictionaries into DataFrames
