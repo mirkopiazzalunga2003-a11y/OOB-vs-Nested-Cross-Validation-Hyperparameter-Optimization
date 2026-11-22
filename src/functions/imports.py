@@ -32,6 +32,10 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from datetime import datetime
 
+# STATS FOR DATA ANALYSIS
+from scipy.stats import linregress
+from scipy.stats import t
+
 # MACHINE LEARNING
 
 from sklearn.model_selection import (

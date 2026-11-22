@@ -227,7 +227,8 @@ def nested_optimization(
     param_grid,
     loss_function = matthews_corrcoef,
     seed = 11,
-    k_fold = 5
+    k_fold = 5,
+    top_n = None  
     ): 
 
     # considero Kfold
@@ -241,7 +242,7 @@ def nested_optimization(
 
         fold_errors = []
         
-        start_time = time.time()
+        #start_time = time.time()
 
         for train_index, val_index in cv.split(X_train): 
             
@@ -250,7 +251,7 @@ def nested_optimization(
 
             model = RandomForestClassifier(**params,  # passa coppie chiave-valore come argomenti della funzione
                 random_state = seed,
-                n_jobs = 4)
+                n_jobs = 1)
 
             model.fit(X_inner_train,y_inner_train)
 
@@ -262,24 +263,28 @@ def nested_optimization(
         
         mean_error = np.mean(fold_errors)
 
-        training_time = time.time() - start_time 
+        #training_time = time.time() - start_time 
         
         results.append({
             "configuration":i,
             **params,
-            "mean_training_mcc":mean_error,
-            "time":training_time
+            "mean_training_mcc":mean_error
+            #,"time":training_time
             #,"fold_errors":fold_errors,
         })
 
     # Tabella dei risultati
-    results_df = pd.DataFrame(results)
+    results_ncv_df = pd.DataFrame(results)
 
     # Ordinamento per errore medio
-    results_df = results_df.sort_values(by = "mean_training_mcc", ascending=False # ascending = F perchè mcc deve essere massimizzato
+    results_ncv_df = results_ncv_df.sort_values(by = "mean_training_mcc", ascending=False # ascending = F perchè mcc deve essere massimizzato
     ).reset_index(drop=True)
+
+    # Keep only the first n configurations
+    if top_n is not None:
+        results_ncv_df = results_ncv_df.head(top_n)
     
-    return(results_df)
+    return(results_ncv_df)
 
 
 def oob_optimization(
@@ -288,20 +293,21 @@ def oob_optimization(
     param_grid,
     loss_function = matthews_corrcoef,
     seed = 11,
+    top_n = None
     ): 
     configurations = list(ParameterGrid(param_grid))
     
     results_oob = []
 
     for i,params in enumerate(configurations):  
-        start_time = time.time()
+        #start_time = time.time()
 
         model = RandomForestClassifier(
             **params,
             bootstrap = True,
             oob_score = True,
             random_state = seed, 
-            n_jobs = 4
+            n_jobs = 1
         )
         model.fit(X_train,y_train)
 
@@ -321,14 +327,14 @@ def oob_optimization(
         # percentuale di osservazioni valide
         n_valid = valid.sum() / len(X_train)
 
-        training_time = time.time() - start_time 
+        #training_time = time.time() - start_time 
 
         results_oob.append({
             "configuration":i,
             **params,
             "oob_training_mcc": oob_error, 
-            "time": training_time,
             "n_valid_oob": n_valid*100
+            #,"time": training_time,
         })
 
     # DataFrame
@@ -337,6 +343,10 @@ def oob_optimization(
     # Ordinamento
     results_oob_df = results_oob_df.sort_values(
         by="oob_training_mcc", ascending=False).reset_index(drop=True)
+    
+    # Keep only the first n configurations
+    if top_n is not None:
+        results_oob_df = results_oob_df.head(top_n)
 
     return(results_oob_df)
 
@@ -377,27 +387,24 @@ if not DATA_FILE.is_file():
 
 df = pd.read_csv(DATA_FILE)
 
-df = pd.read_csv(DATA_FILE)
-
 # save the first 3 letters as a referal for the results
 dataset_name = DATA_FILE.stem[:20].lower()
 
 # ----------------- run the experiment --------------------------
+target_name = df.columns[-1]
+cols = list(df.columns)
+seed = 11
 
-# when you add or remove parameters you should also modified the fitting model 
-
+# Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": list(range(100,1501,200)),
-    "max_depth": [None],            # default parameter
-    "min_samples_leaf": [1]         # default parameter
+    "n_estimators": list(range(100,3001,200)),
+    "max_depth": [None],
+    "min_samples_leaf": [1]
 }
 # others iperparameters to consider: 
 # replace, sample.fraction, mtry, respect.unordered.factors , min.nod.size 
 
 # Consider the last column as the target
-target_name = df.columns[-1]
-cols = list(df.columns)
-seed = 11
 
 multiple_ncv_results = {}
 multiple_oob_results = {}
@@ -406,15 +413,27 @@ multiple_ncv_metrics = {}
 multiple_oob_metrics = {}
 
 # Parameters 
-n_stime = 100
-k = 5
+n_stime = 50
+
+# nested k fold 
+inner_k = 5 
+outer_k = 5
+
+# top 10 configurations
+top_n = 10
+
+# df multiple ncv_results have top_n * outer_k * n_stime rows
+
+# outer cv for out-of-sample performances
+outer_cv = KFold(n_splits = outer_k,shuffle = False) 
+
 
 for i in range(n_stime):
     print("="*50, flush=True)
-    print(f"Experiment: {i}/{n_stime}", flush=True)
+    print(f"Experiment: {i+1}/{n_stime}", flush=True)
 
     # Shuffle the rows
-    df = df.sample(frac=1, random_state=seed).reset_index(drop=True)
+    df = df.sample(frac=1, random_state=i+1).reset_index(drop=True)
 
     # Columns
     random.shuffle(cols)
@@ -424,12 +443,19 @@ for i in range(n_stime):
     y = df[target_name]
     X = df.drop(columns=[target_name])
 
-    # Split the data
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y,
-        test_size=0.2,
-        random_state=seed)
+    # initialize values for metrics
+    y_test = []   # it's the same for each
+    y_pred_ncv = []
+    y_score_ncv = []
+    y_pred_oob = []
+    y_score_oob = []
 
+    multiple_ncv_results[i] = {}
+    multiple_oob_results[i] = {}
+
+    outer_splits = list(outer_cv.split(X, y))
+
+    # ------------- NESTED CROSS VALIDATION -----------------
     # initialize CodeCarbon tracker for Nested CV
     tracker_ncv = EmissionsTracker(
         tracking_mode="process",  
@@ -440,15 +466,49 @@ for i in range(n_stime):
     )
     tracker_ncv.start()
 
-    # Run the experiment for NCV
-    multiple_ncv_results[i] = nested_optimization(X_train,y_train,param_grid, loss_function = matthews_corrcoef,
-        seed = 11,k_fold = k)
+    for k, (train_index, val_index) in enumerate(outer_splits):
 
-    # save CodeCarbon data
+        print(f"    Fold: {k+1}/{outer_k} of NCV", flush=True)
+
+        # split training and test data using the method object
+        X_inner_train, y_inner_train = X.iloc[train_index], y.iloc[train_index]
+        X_outer_test, y_outer_test = X.iloc[val_index], y.iloc[val_index]
+
+        # inner training inside the nested optimization
+        fold_results = nested_optimization(X_inner_train,y_inner_train,param_grid, loss_function = matthews_corrcoef,
+            seed = seed,k_fold = inner_k, top_n = top_n)
+        
+        multiple_ncv_results[i][k] = fold_results
+
+        # Retrieve the best configuration for the current experiment and fold
+        best_params = multiple_ncv_results[i][k].iloc[0]
+
+        # Initialize the model using the best hyperparameters
+        model_ncv = RandomForestClassifier(
+            max_depth=best_params["max_depth"],
+            min_samples_leaf=best_params["min_samples_leaf"],
+            n_estimators=best_params["n_estimators"],
+            random_state=seed,
+            n_jobs=1
+        )
+
+        # Fit the model on the entire outer training set
+        model_ncv.fit(X_inner_train, y_inner_train)
+        
+        # Save the results
+        y_pred_ncv.append(model_ncv.predict(X_outer_test))
+        y_score_ncv.append(model_ncv.predict_proba(X_outer_test)[:,1])
+        y_test.append(y_outer_test)
+
     tracker_ncv.stop()
     emission_data_ncv = tracker_ncv.final_emissions_data
-    print("CV completed", flush=True)
 
+    # concatenate values into a single array
+    y_test = np.concatenate(y_test)
+    y_pred_ncv = np.concatenate(y_pred_ncv)
+    y_score_ncv = np.concatenate(y_score_ncv)
+
+    # --------------- OOB OPTIMIZATION ---------------------
     # initialize CodeCarbon tracker for OOB
     tracker_oob = EmissionsTracker(
         tracking_mode="process",  
@@ -459,39 +519,48 @@ for i in range(n_stime):
     )
     tracker_oob.start()
 
-    # Run the experiment for oob
-    multiple_oob_results[i] = oob_optimization(X_train,y_train,param_grid, loss_function = matthews_corrcoef,
-    seed = 11)
+    print("   ","="*20, flush=True)
+    for k, (train_index, val_index) in enumerate(outer_splits):
+        
+        print(f"    Fold: {k+1}/{outer_k} of OOB", flush=True)
 
-    # save CodeCarbon data
+        # split training and test data using the method object
+        X_inner_train, y_inner_train = X.iloc[train_index], y.iloc[train_index]
+        X_outer_test, y_outer_test = X.iloc[val_index], y.iloc[val_index]
+
+        # inner training inside the nested optimization
+        fold_results = oob_optimization(X_inner_train,y_inner_train,param_grid, loss_function = matthews_corrcoef,
+        seed = seed, top_n = top_n)
+
+        multiple_oob_results[i][k] = fold_results
+
+        # Retrieve the best configuration for the current experiment and fold
+        best_params = multiple_oob_results[i][k].iloc[0]
+
+        # sulla config migliore devo andare a calcolare valori di outpu e salvarli 
+        model_oob = RandomForestClassifier(
+            max_depth=best_params["max_depth"],
+            min_samples_leaf=best_params["min_samples_leaf"],
+            n_estimators=best_params["n_estimators"],
+            random_state=seed,
+            n_jobs=1
+        )
+        model_oob.fit(X_inner_train,y_inner_train)
+        
+        # salvo metriche e le utilizzo per calcolare errore su outer cv
+        y_pred_oob.append(model_oob.predict(X_outer_test))
+        y_score_oob.append(model_oob.predict_proba(X_outer_test)[:,1])
+
     tracker_oob.stop()
     emission_data_oob = tracker_oob.final_emissions_data
-    print("OOB completed", flush=True)
 
-    # Calculate the metrics
+    # concatenate values into a single array
+    y_pred_oob = np.concatenate(y_pred_oob)
+    y_score_oob = np.concatenate(y_score_oob)
+
+    # --------------- METRICS ----------------------
     print("Calculating metrics", flush=True)
-    model_ncv = RandomForestClassifier(
-    max_depth = multiple_ncv_results[i].loc[0,"max_depth"],
-    min_samples_leaf = multiple_ncv_results[i].loc[0,"min_samples_leaf"],
-    n_estimators = multiple_ncv_results[i].loc[0,"n_estimators"],
-    random_state = seed
-    )
-    model_oob = RandomForestClassifier(
-        max_depth = multiple_oob_results[i].loc[0,"max_depth"],
-        min_samples_leaf = multiple_oob_results[i].loc[0,"min_samples_leaf"],
-        n_estimators = multiple_oob_results[i].loc[0,"n_estimators"],
-        random_state = seed
-    )
-
-    model_ncv.fit(X_train,y_train)
-    model_oob.fit(X_train,y_train)
-
-    y_pred_ncv = model_ncv.predict(X_test)
-    y_pred_oob = model_oob.predict(X_test)
-
-    y_score_ncv = model_ncv.predict_proba(X_test)[:,1]
-    y_score_oob = model_oob.predict_proba(X_test)[:,1]
-
+    # metrics out of for cycle
     multiple_ncv_metrics[i] = my_metrics(y_test, y_pred_ncv, y_score_ncv)
     multiple_oob_metrics[i] = my_metrics(y_test, y_pred_oob, y_score_oob)
 
@@ -505,15 +574,25 @@ for i in range(n_stime):
     multiple_oob_metrics[i]["emissions_g_co2eq"] = np.round(emission_data_oob.emissions * 1000, r)
     multiple_oob_metrics[i]["duration_s"] = np.round(emission_data_oob.duration, r)
 
-# ------------------- save the results ----------------------
 
-# Convert dictionaries of DataFrames into DataFrames
-ncv_all_config = pd.concat(multiple_ncv_results,names=["index"]).reset_index(level="index")
-oob_all_config = pd.concat(multiple_oob_results,names=["index"]).reset_index(level="index")
+# Convert nested dictionaries into DataFrames
+ncv_all_config = pd.concat(
+    {(i, k): df for i, folds in multiple_ncv_results.items()
+     for k, df in folds.items()},
+    names=["experiment", "fold"]
+).reset_index()
+
+oob_all_config = pd.concat(
+    {(i, k): df for i, folds in multiple_oob_results.items()
+     for k, df in folds.items()},
+    names=["experiment", "fold"]
+).reset_index()
 
 # Convert dictionaries of dictionaries into DataFrames
-ncv_all_metrics = pd.DataFrame.from_dict(multiple_ncv_metrics,orient="index")
-oob_all_metrics = pd.DataFrame.from_dict(multiple_oob_metrics,orient="index")
+ncv_all_metrics = pd.DataFrame.from_dict(multiple_ncv_metrics, orient="index")
+oob_all_metrics = pd.DataFrame.from_dict(multiple_oob_metrics, orient="index")
+
+# ------------------- save the results ----------------------
 
 # Save the data based on dataset name
 ncv_all_metrics.to_csv(

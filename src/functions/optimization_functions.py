@@ -8,7 +8,8 @@ def nested_optimization(
     param_grid,
     loss_function = matthews_corrcoef,
     seed = 11,
-    k_fold = 5
+    k_fold = 5,
+    top_n = None  
     ): 
 
     # considero Kfold
@@ -22,7 +23,7 @@ def nested_optimization(
 
         fold_errors = []
         
-        start_time = time.time()
+        #start_time = time.time()
 
         for train_index, val_index in cv.split(X_train): 
             
@@ -43,24 +44,28 @@ def nested_optimization(
         
         mean_error = np.mean(fold_errors)
 
-        training_time = time.time() - start_time 
+        #training_time = time.time() - start_time 
         
         results.append({
             "configuration":i,
             **params,
-            "mean_training_mcc":mean_error,
-            "time":training_time
+            "mean_training_mcc":mean_error
+            #,"time":training_time
             #,"fold_errors":fold_errors,
         })
 
     # Tabella dei risultati
-    results_df = pd.DataFrame(results)
+    results_ncv_df = pd.DataFrame(results)
 
     # Ordinamento per errore medio
-    results_df = results_df.sort_values(by = "mean_training_mcc", ascending=False # ascending = F perchè mcc deve essere massimizzato
+    results_ncv_df = results_ncv_df.sort_values(by = "mean_training_mcc", ascending=False # ascending = F perchè mcc deve essere massimizzato
     ).reset_index(drop=True)
+
+    # Keep only the first n configurations
+    if top_n is not None:
+        results_ncv_df = results_ncv_df.head(top_n)
     
-    return(results_df)
+    return(results_ncv_df)
 
 
 def oob_optimization(
@@ -69,13 +74,14 @@ def oob_optimization(
     param_grid,
     loss_function = matthews_corrcoef,
     seed = 11,
+    top_n = None
     ): 
     configurations = list(ParameterGrid(param_grid))
     
     results_oob = []
 
     for i,params in enumerate(configurations):  
-        start_time = time.time()
+        #start_time = time.time()
 
         model = RandomForestClassifier(
             **params,
@@ -102,14 +108,14 @@ def oob_optimization(
         # percentuale di osservazioni valide
         n_valid = valid.sum() / len(X_train)
 
-        training_time = time.time() - start_time 
+        #training_time = time.time() - start_time 
 
         results_oob.append({
             "configuration":i,
             **params,
             "oob_training_mcc": oob_error, 
-            "time": training_time,
             "n_valid_oob": n_valid*100
+            #,"time": training_time,
         })
 
     # DataFrame
@@ -118,5 +124,9 @@ def oob_optimization(
     # Ordinamento
     results_oob_df = results_oob_df.sort_values(
         by="oob_training_mcc", ascending=False).reset_index(drop=True)
+    
+    # Keep only the first n configurations
+    if top_n is not None:
+        results_oob_df = results_oob_df.head(top_n)
 
     return(results_oob_df)
