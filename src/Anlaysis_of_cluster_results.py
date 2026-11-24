@@ -44,7 +44,7 @@ datasets_name = [
     "dataset_utrecht2019_dataset_",
 ]
 
-dataset_index = 3
+dataset_index = 1
 # read csv files for metrics
 ncv_all_metrics = ncv_all_dataset_metrics[datasets_name[dataset_index]]
 oob_all_metrics = oob_all_dataset_metrics[datasets_name[dataset_index]]
@@ -76,10 +76,20 @@ df_metrics = pd.DataFrame({
     "NCV_std":ncv_all_metrics.std(),
     "OOB_std":oob_all_metrics.std(),})
 df_metrics["difference"] = df_metrics["NCV_mean"] - df_metrics["OOB_mean"]
-df_metrics["relative_difference"] = df_metrics["NCV_mean"] / df_metrics["OOB_mean"]
+#df_metrics["relative_difference"] = df_metrics["NCV_mean"] / df_metrics["OOB_mean"]
+df_metrics["relative_difference_%"] = ( df_metrics["OOB_mean"] / df_metrics["NCV_mean"] -1) * 100
+
 
 print(df_metrics)
 
+# migliorare plot bar plot con std : mean +- std 
+# aggregare risultati medi tra vari dataset
+# ggplot in python, rpy2
+# con griglia
+# dividere metriche e altre variabili
+
+#hpc-disco@unimib.it
+# Eclipse Theia
 
 # Comparison of the average metric values
 # emissions data are not between 0 and 1 

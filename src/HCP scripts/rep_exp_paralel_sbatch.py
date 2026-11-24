@@ -397,13 +397,23 @@ seed = 11
 
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": list(range(100,2001,200)),
-    "max_depth": [None],
-    "min_samples_leaf": [1]
-}
-# others iperparameters to consider: 
-# replace, sample.fraction, mtry, respect.unordered.factors , min.nod.size 
+    "n_estimators": list(range(100,401,100)),
 
+    # correlations between trees 
+    "max_features": ["sqrt"],
+    # number of observations to consider in each tree
+    "max_samples": [None],
+
+    # complexity of each tree 
+    "min_samples_leaf": [1],  
+    "min_samples_split": [2],
+    "max_depth": [None],
+    "max_leaf_nodes": [None],
+    "ccp_alpha": [0.0],
+
+    # criterion of splitting
+    "criterion": ["gini"]
+}
 # Consider the last column as the target
 
 multiple_ncv_results = {}
@@ -485,8 +495,14 @@ for i in range(n_stime):
 
         # Initialize the model using the best hyperparameters
         model_ncv = RandomForestClassifier(
-            max_depth=best_params["max_depth"],
+            max_features=best_params["max_features"],
             min_samples_leaf=best_params["min_samples_leaf"],
+            min_samples_split=best_params["min_samples_split"],
+            max_depth=best_params["max_depth"],
+            max_samples=best_params["max_samples"],
+            criterion=best_params["criterion"],
+            max_leaf_nodes=best_params["max_leaf_nodes"],
+            ccp_alpha=best_params["ccp_alpha"],
             n_estimators=best_params["n_estimators"],
             random_state=seed,
             n_jobs=1
@@ -539,8 +555,14 @@ for i in range(n_stime):
 
         # sulla config migliore devo andare a calcolare valori di outpu e salvarli 
         model_oob = RandomForestClassifier(
-            max_depth=best_params["max_depth"],
+            max_features=best_params["max_features"],
             min_samples_leaf=best_params["min_samples_leaf"],
+            min_samples_split=best_params["min_samples_split"],
+            max_depth=best_params["max_depth"],
+            max_samples=best_params["max_samples"],
+            criterion=best_params["criterion"],
+            max_leaf_nodes=best_params["max_leaf_nodes"],
+            ccp_alpha=best_params["ccp_alpha"],
             n_estimators=best_params["n_estimators"],
             random_state=seed,
             n_jobs=1
@@ -575,41 +597,68 @@ for i in range(n_stime):
     multiple_oob_metrics[i]["emissions_g_co2eq"] = np.round(emission_data_oob.emissions * 1000, r)
     multiple_oob_metrics[i]["duration_s"] = np.round(emission_data_oob.duration, r)
 
+# ---------------- save the results --------------------
+# ------------------- CONFIGURATIONS -------------------
 
-# Convert nested dictionaries into DataFrames
 ncv_all_config = pd.concat(
     {(i, k): df for i, folds in multiple_ncv_results.items()
      for k, df in folds.items()},
-    names=["index", "fold"]
+    names=["experiment", "fold"]
 ).reset_index()
 
 oob_all_config = pd.concat(
     {(i, k): df for i, folds in multiple_oob_results.items()
      for k, df in folds.items()},
-    names=["index", "fold"]
+    names=["experiment", "fold"]
 ).reset_index()
 
-# Convert dictionaries of dictionaries into DataFrames
-ncv_all_metrics = pd.DataFrame.from_dict(multiple_ncv_metrics, orient="index")
-oob_all_metrics = pd.DataFrame.from_dict(multiple_oob_metrics, orient="index")
+# Add method and dataset identifiers
+ncv_all_config["method"] = "NCV"
+oob_all_config["method"] = "OOB"
 
-# ------------------- save the results ----------------------
+ncv_all_config["dataset"] = args.dataset
+oob_all_config["dataset"] = args.dataset
 
-# Save the data based on dataset name
-ncv_all_metrics.to_csv(
-    NCV_DIR / f"ncv_metrics_dataset_{dataset_name}.csv",
-    index=False
-)
-ncv_all_config.to_csv(
-    NCV_DIR / f"ncv_configuration_dataset_{dataset_name}.csv",
-    index=False
-)
-oob_all_metrics.to_csv(
-    OOB_DIR / f"oob_metrics_dataset_{dataset_name}.csv",
-    index=False
+all_config = pd.concat(
+    [ncv_all_config, oob_all_config],
+    ignore_index=True
 )
 
-oob_all_config.to_csv(
-    OOB_DIR / f"oob_configuration_dataset_{dataset_name}.csv",
+
+# ------------------- METRICS -------------------
+
+ncv_all_metrics = pd.DataFrame.from_dict(
+    multiple_ncv_metrics, orient="index"
+).reset_index(names="experiment")
+
+oob_all_metrics = pd.DataFrame.from_dict(
+    multiple_oob_metrics, orient="index"
+).reset_index(names="experiment")
+
+# Add method and dataset identifiers
+ncv_all_metrics["method"] = "NCV"
+oob_all_metrics["method"] = "OOB"
+
+ncv_all_metrics["dataset"] = args.dataset
+oob_all_metrics["dataset"] = args.dataset
+
+all_metrics = pd.concat(
+    [ncv_all_metrics, oob_all_metrics],
+    ignore_index=True
+)
+
+
+# ------------------- SAVE TEMPORARY RESULTS -------------------
+
+TEMP_DIR = RESULTS_DIR / "partial"
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
+
+all_config.to_csv(
+    TEMP_DIR / f"config_{dataset_name}.csv",
+    index=False
+)
+
+all_metrics.to_csv(
+    TEMP_DIR / f"metrics_{dataset_name}.csv",
     index=False
 )

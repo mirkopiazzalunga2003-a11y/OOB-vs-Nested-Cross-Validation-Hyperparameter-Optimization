@@ -6,7 +6,7 @@ from src.functions.optimization_functions import (nested_optimization,oob_optimi
 from src.functions.metrics import my_metrics
 
 # ------ dataset preparation -------
-df = pd.read_csv("data\\journal.pone.0158570_S2File_depression_heart_failure.csv", sep = "," )
+df = pd.read_csv("data\\sepsis_MIMIC_IV_github-com-yuyinglu2000-Sepsis-Mortality_data_after_cleaning_V2.csv", sep = ",")
 target_name = df.columns[-1]
 cols = list(df.columns)
 seed = 11
@@ -14,11 +14,25 @@ seed = 11
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
     "n_estimators": list(range(100,401,100)),
+
+    # correlations between trees 
+    "max_features": ["sqrt"],
+    # number of observations to consider in each tree
+    "max_samples": [None],
+
+    # complexity of each tree 
+    "min_samples_leaf": [1],  
+    "min_samples_split": [2],
     "max_depth": [None],
-    "min_samples_leaf": [1]
+    "max_leaf_nodes": [None],
+    "ccp_alpha": [0.0],
+
+    # criterion of splitting
+    "criterion": ["gini"]
 }
-# others iperparameters to consider: 
-# replace, sample.fraction, mtry, respect.unordered.factors , min.nod.size 
+# best hyperparameters to tune are: 
+# n_estimators, max_features, max_samples ( based on the paper Tunability: Importance of Hyperparameters of Machine Algorithms)
+# parameters to reduce the complexity and possible overfitting: max_depth, min_samples_leaf
 
 # Consider the last column as the target
 
@@ -29,7 +43,7 @@ multiple_ncv_metrics = {}
 multiple_oob_metrics = {}
 
 # Parameters 
-n_stime = 5
+n_stime = 2
 
 # nested cross validation
 # nested k fold 
@@ -97,8 +111,14 @@ for i in range(n_stime):
 
         # Initialize the model using the best hyperparameters
         model_ncv = RandomForestClassifier(
-            max_depth=best_params["max_depth"],
+            max_features=best_params["max_features"],
             min_samples_leaf=best_params["min_samples_leaf"],
+            min_samples_split=best_params["min_samples_split"],
+            max_depth=best_params["max_depth"],
+            max_samples=best_params["max_samples"],
+            criterion=best_params["criterion"],
+            max_leaf_nodes=best_params["max_leaf_nodes"],
+            ccp_alpha=best_params["ccp_alpha"],
             n_estimators=best_params["n_estimators"],
             random_state=seed,
             n_jobs=1
@@ -120,8 +140,8 @@ for i in range(n_stime):
     y_pred_ncv = np.concatenate(y_pred_ncv)
     y_score_ncv = np.concatenate(y_score_ncv)
 
-    #cm = confusion_matrix(y_test, y_pred_ncv, labels=[0, 1])
-    #print(cm)
+    cm = confusion_matrix(y_test, y_pred_ncv, labels=[0, 1])
+    print(cm)
 
     # --------------- OOB OPTIMIZATION ---------------------
     # initialize CodeCarbon tracker for OOB
@@ -154,8 +174,14 @@ for i in range(n_stime):
 
         # sulla config migliore devo andare a calcolare valori di outpu e salvarli 
         model_oob = RandomForestClassifier(
-            max_depth=best_params["max_depth"],
+            max_features=best_params["max_features"],
             min_samples_leaf=best_params["min_samples_leaf"],
+            min_samples_split=best_params["min_samples_split"],
+            max_depth=best_params["max_depth"],
+            max_samples=best_params["max_samples"],
+            criterion=best_params["criterion"],
+            max_leaf_nodes=best_params["max_leaf_nodes"],
+            ccp_alpha=best_params["ccp_alpha"],
             n_estimators=best_params["n_estimators"],
             random_state=seed,
             n_jobs=1
@@ -213,3 +239,14 @@ oob_all_metrics = pd.DataFrame.from_dict(multiple_oob_metrics, orient="index")
 
 #ncv_all_metrics.index.name = "experiment"
 #oob_all_metrics.index.name = "experiment"
+
+# Save the results 
+# Create experiment folder based on today's date
+today = datetime.now().strftime("%Y-%m-%d")
+results_dir = os.path.join("results", f"experiment_{today}")
+os.makedirs(results_dir, exist_ok=True)
+
+ncv_all_config.to_csv(os.path.join(results_dir, "ncv_samplesize_config.csv"), header=False)
+oob_all_config.to_csv(os.path.join(results_dir, "oob_samplesize_config.csv"), header=False)
+ncv_all_metrics.to_csv(os.path.join(results_dir, "ncv_samplesize_metrics.csv"), header=False)
+oob_all_metrics.to_csv(os.path.join(results_dir, "oob_samplesize_metrics.csv"), header=False)
