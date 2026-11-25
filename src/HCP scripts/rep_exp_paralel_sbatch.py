@@ -759,10 +759,15 @@ all_metrics = pd.merge(
 )
 
 # Sort results
-
+all_metrics = all_metrics[
+    ["dataset"] + [
+        col for col in all_metrics.columns if col != "dataset"
+    ]
+]
 all_metrics = all_metrics.sort_values(
     ["experiment"]
 ).reset_index(drop=True)
+
 
 # ------------------- SAVE TEMPORARY RESULTS -------------------
 

@@ -70,7 +70,7 @@ def check_files(config_files, metrics_files):
             f"Missing configuration files for: {missing_config}"
         )
 
-    print(f"Found {len(config_files)} datasets.")
+    print(f"Found {len(config_files)} datasets.", flush=True)
 
 
 def read_partial_files(files, prefix, required_columns):
@@ -109,7 +109,7 @@ def read_partial_files(files, prefix, required_columns):
                 f"Found: {datasets}"
             )
 
-        if str(datasets[0]) != dataset_name:
+        if str(datasets[0])[:20] != str(dataset_name[0])[:20]:
             raise ValueError(
                 f"Dataset name mismatch in {file.name}. "
                 f"Filename identifies '{dataset_name}', "
@@ -118,7 +118,7 @@ def read_partial_files(files, prefix, required_columns):
 
         dataframes.append(df)
 
-        print(f"Loaded: {file.name} ({len(df)} rows)")
+        print(f"Loaded: {file.name} ({len(df)} rows)", flush=True)
 
     return dataframes
 
@@ -160,7 +160,7 @@ check_files(config_files, metrics_files)
 # 4. AGGREGATE CONFIGURATIONS
 # ============================================================
 
-print("\nAggregating configurations...")
+print("\nAggregating configurations...", flush=True)
 
 config_dataframes = read_partial_files(
     files=config_files,
@@ -206,15 +206,15 @@ all_config.to_csv(
     index=False
 )
 
-print(f"Saved: {CONFIG_OUTPUT}")
-print(f"Total configuration rows: {len(all_config)}")
+print(f"Saved: {CONFIG_OUTPUT}", flush=True)
+print(f"Total configuration rows: {len(all_config)}", flush=True)
 
 
 # ============================================================
 # 5. AGGREGATE METRICS
 # ============================================================
 
-print("\nAggregating metrics...")
+print("\nAggregating metrics...", flush=True)
 
 metrics_dataframes = read_partial_files(
     files=metrics_files,
@@ -254,22 +254,22 @@ all_metrics.to_csv(
     index=False
 )
 
-print(f"Saved: {METRICS_OUTPUT}")
-print(f"Total metric rows: {len(all_metrics)}")
+print(f"Saved: {METRICS_OUTPUT}", flush=True)
+print(f"Total metric rows: {len(all_metrics)}", flush=True)
 
 
 # ============================================================
 # 6. SUMMARY
 # ============================================================
 
-print("\n" + "=" * 55)
-print("AGGREGATION COMPLETED SUCCESSFULLY")
-print("=" * 55)
+print("\n" + "=" * 55, flush=True)
+print("AGGREGATION COMPLETED SUCCESSFULLY", flush=True)
+print("=" * 55, flush=True)
 
-print(f"Number of datasets: {all_metrics['dataset'].nunique()}")
-print(f"Configuration rows: {len(all_config)}")
-print(f"Metric rows: {len(all_metrics)}")
+print(f"Number of datasets: {all_metrics['dataset'].nunique()}", flush=True)
+print(f"Configuration rows: {len(all_config)}", flush=True)
+print(f"Metric rows: {len(all_metrics)}", flush=True)
 
-print(f"\nOutput files:")
-print(f"- {CONFIG_OUTPUT}")
-print(f"- {METRICS_OUTPUT}")
+print(f"\nOutput files:", flush=True)
+print(f"- {CONFIG_OUTPUT}", flush=True)
+print(f"- {METRICS_OUTPUT}", flush=True)

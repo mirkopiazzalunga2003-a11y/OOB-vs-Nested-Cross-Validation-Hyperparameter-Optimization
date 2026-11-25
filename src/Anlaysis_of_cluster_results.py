@@ -1,328 +1,398 @@
 import os
 os.chdir(r"C:\\Users\\mirko\\Desktop\\OOB_vs_Nested_Cross_Validation")
-from src.functions.imports import *
 
-from src.functions.optimization_functions import (nested_optimization,oob_optimization)
-from src.functions.metrics import my_metrics
+import pandas as pd
+
+from rpy2.robjects import r, pandas2ri, globalenv
+from rpy2.robjects.conversion import localconverter
+from rpy2.robjects.packages import importr
 
 # read all the csv 
-base_path = Path("results/cluster_experiment_data/n_estim_train_split")
+all_metrics = pd.read_csv("results\\cluster_results_prova\\all_metrics.csv")
 
-# dictionary with all metrics datasets
-ncv_all_dataset_metrics = {
-    f.stem.replace("ncv_metrics_", ""): pd.read_csv(f)
-    for f in (base_path / "ncv").glob("ncv_metrics_*.csv")
-}
+mean_metrics = (
+    all_metrics
+    .drop(columns="experiment")
+    .groupby("dataset")
+    .mean(numeric_only=True)
+    .reset_index()
+)
+# ------------------- Metrics estimation --------------------------
 
-oob_all_dataset_metrics = {
-    f.stem.replace("oob_metrics_", ""): pd.read_csv(f)
-    for f in (base_path / "oob").glob("oob_metrics_*.csv")
-}
+# Select performance metrics, excluding computational metrics
+excluded = ["energy_wh", "emissions_g_co2eq", "duration_s"]
 
-# dictionary with all configurations datasets
-ncv_all_dataset_config = {
-    f.stem.replace("ncv_configuration_", ""): pd.read_csv(f)
-    for f in (base_path / "ncv").glob("ncv_configuration_*.csv")
-}
-
-oob_all_dataset_config = {
-    f.stem.replace("oob_configuration_", ""): pd.read_csv(f)
-    for f in (base_path / "oob").glob("oob_configuration_*.csv")
-}
-
-
-datasets_name = [
-    "dataset_10_7717_peerj_5665_d",
-    "dataset_dataset_belgrade2021",
-    "dataset_dataset_taipei2018_c",
-    "dataset_journal.pone.0148699",
-    "dataset_journal.pone.0158570",
-    "dataset_journal.pone.0175818",
-    "dataset_munich2019_dataset_p",
-    "dataset_sepsis_mimic_iv_gith",
-    "dataset_takashi2019_diabetes",
-    "dataset_utrecht2019_dataset_",
+metric_cols = [
+    col for col in mean_metrics.columns
+    if col.endswith(("_ncv", "_oob"))
+    and not any(x in col.lower() for x in excluded)
 ]
 
-dataset_index = 1
-# read csv files for metrics
-ncv_all_metrics = ncv_all_dataset_metrics[datasets_name[dataset_index]]
-oob_all_metrics = oob_all_dataset_metrics[datasets_name[dataset_index]]
-# Read the CSV files
-ncv_all_config = ncv_all_dataset_config[datasets_name[dataset_index]]
-oob_all_config = oob_all_dataset_config[datasets_name[dataset_index]]
-
-# Replace NaN values with None
-ncv_all_config["max_depth"] = ncv_all_config["max_depth"].replace("NaN", None)
-oob_all_config["max_depth"] = oob_all_config["max_depth"].replace("NaN", None)
-
-# problemi osservati 
-# valori NAN per dataset: 1, 
-# facendo analisi manuali si osserva come si va ad ottenere sempre previsioni corrette per la classe 1,
-# 0 per tutti gli altri valori della confusion matrix
-
-# valori specifity e precision pari a 1 per dataset : 4 
-# si va a prevedere perfettamente le due classi andando ad aveere FP e FN bassissimi nella maggior parte dei casi 
-
-# cose positive! 
-# in tutti i dataset oob optmization va ad ottenere risultati migliori con duration ed energia nettamente minore
-
-# ------------------- Metrics estimation --------------------------
-# Calculate the metrics for each training run and then compute their average
-
-df_metrics = pd.DataFrame({
-    "NCV_mean":ncv_all_metrics.mean(),
-    "OOB_mean":oob_all_metrics.mean(),
-    "NCV_std":ncv_all_metrics.std(),
-    "OOB_std":oob_all_metrics.std(),})
-df_metrics["difference"] = df_metrics["NCV_mean"] - df_metrics["OOB_mean"]
-#df_metrics["relative_difference"] = df_metrics["NCV_mean"] / df_metrics["OOB_mean"]
-df_metrics["relative_difference_%"] = ( df_metrics["OOB_mean"] / df_metrics["NCV_mean"] -1) * 100
-
-
-print(df_metrics)
-
-# migliorare plot bar plot con std : mean +- std 
-# aggregare risultati medi tra vari dataset
-# ggplot in python, rpy2
-# con griglia
-# dividere metriche e altre variabili
-
-#hpc-disco@unimib.it
-# Eclipse Theia
-
-# Comparison of the average metric values
-# emissions data are not between 0 and 1 
-ax = df_metrics.loc[
-    ["accuracy", "sensitivity", "specifity", "precision", "npv",
-     "F1 score", "MCC", "Cohen's kappa", "ROC AUC", "PR AUC"],
-    ["NCV_mean", "OOB_mean"]
-].plot(kind="bar", figsize=(12, 6), width=0.8)
-
-ax.set_title("Predictive performance: Nested CV vs OOB")
-ax.set_ylabel("Metric value")
-ax.set_xlabel("Metric")
-ax.set_ylim(0, 1)
-ax.legend(title="Method",loc="upper right")
-
-plt.xticks(rotation=45, ha="right")
-plt.tight_layout()
-plt.show()
-# On average, the results are similar, with OOB performing slightly better
-# A lower standard deviation is also observed
-
-# considering statistics test 
-R = len(ncv_all_metrics)
-# considering only performance metrics and not computational ones 
-performance_metrics = [
-    "accuracy", "sensitivity", "specifity", "precision", "npv",
-    "F1 score", "MCC", "Cohen's kappa", "ROC AUC", "PR AUC"]
-df_performance = df_metrics.loc[performance_metrics].copy()
-
-df_performance["covariance"] = [ncv_all_metrics[col].cov(oob_all_metrics[col])
-    for col in performance_metrics]
-
-df_performance["se_difference"] = np.sqrt(
-    ncv_all_metrics.var()  
-    + oob_all_metrics.var()
-    - 2 * df_performance["covariance"] / R)
-
-df_performance["t_statistic"] = (
-    df_performance["difference"] /
-    df_performance["se_difference"]
+# Convert data to long format
+plot_data = mean_metrics[["dataset"] + metric_cols].melt(
+    id_vars="dataset",
+    var_name="metric_method",
+    value_name="value"
 )
 
-# which hypothesis I would like to implement? 
-def stats_values(data,gdl,alternative = "two_sided"): 
+plot_data[["metric", "method"]] = plot_data["metric_method"].str.rsplit(
+    "_", n=1, expand=True
+)
+plot_data["method"] = plot_data["method"].str.upper()
 
-    # H0 : mux = muy, H1 : mux != muy
-    if alternative == "two_sided": 
-        data["p_value"] = 2 * t.sf(
-            np.abs(data["t_statistic"]),
-            df=gdl)
+# Calculate mean and standard deviation across datasets
+summary_data = (
+    plot_data
+    .groupby(["metric", "method"])["value"]
+    .agg(["mean", "std"])
+    .reset_index()
+)
 
-        critical_value = t.ppf(0.975, df=gdl)
+# Transfer data to R
+with localconverter(pandas2ri.converter):
+    globalenv["summary_data"] = pandas2ri.py2rpy(summary_data)
 
-        data["ci_lower"] = (
-            data["difference"]
-            - critical_value * data["se_difference"])
+# Load R plotting library
+ggplot2 = importr("ggplot2")
 
-        data["ci_upper"] = (
-            data["difference"]
-            + critical_value * data["se_difference"])
 
-    # H0 : mux >= muy, H1 : mux < muy
-    elif alternative == "oob_better": 
-        
-        data["p_value"] = t.cdf(
-            data["t_statistic"],
-            df=gdl
+# Transfer summary data to R
+with localconverter(pandas2ri.converter):
+    globalenv["summary_data"] = pandas2ri.py2rpy(summary_data)
+
+# Generate a single grouped bar plot
+r("""
+    # Define output directory
+    output_dir <- "charts"
+
+    if (!dir.exists(output_dir)) {
+        dir.create(output_dir, recursive = TRUE)
+    }
+
+    p <- ggplot2::ggplot(
+        summary_data,
+        ggplot2::aes(x = metric, y = mean, fill = method)
+    ) +
+    ggplot2::geom_col(
+        position = ggplot2::position_dodge(width = 0.8),
+        width = 0.7
+    ) +
+    ggplot2::geom_errorbar(
+        ggplot2::aes(ymin = mean - std, ymax = mean + std),
+        position = ggplot2::position_dodge(width = 0.8),
+        width = 0.2
+    ) +
+    ggplot2::geom_text(
+        ggplot2::aes(label = sprintf("%.4f", mean)),
+        position = ggplot2::position_dodge(width = 0.8),
+        vjust = -0.6,
+        size = 2.8
+    ) +
+    ggplot2::scale_y_continuous(
+        limits = c(0, 1),
+        breaks = seq(0, 1, by = 0.2),
+        expand = ggplot2::expansion(mult = c(0, 0.12))
+    ) +
+    ggplot2::scale_fill_manual(
+        values = c("NCV" = "#4472C4", "OOB" = "#ED7D31"),
+        name = "Method"
+    ) +
+    ggplot2::labs(
+        x = "Performance metric",
+        y = "Mean ± SD across datasets"
+    ) +
+    ggplot2::theme_minimal() +
+    ggplot2::theme(
+        legend.position = "bottom",
+        axis.text.x = ggplot2::element_text(
+            angle = 35,
+            hjust = 1
+        )
+    )
+    ggplot2::ggsave(
+        filename = file.path(output_dir,"all_metrics.png"),
+        plot = p,
+        width = 12,
+        height = 6,
+        dpi = 300
+    )
+
+""")
+
+# plot for comutational metrics 
+computational_metrics = [
+    "energy_wh",
+    "emissions_g_co2eq",
+    "duration_s"
+]
+
+summary_computational = []
+
+for metric in computational_metrics:
+
+    for method in ["ncv", "oob"]:
+
+        col = f"{metric}_{method}"
+
+        summary = mean_metrics[col].agg(["mean", "std"])
+
+        summary_computational.append({
+            "metric": metric,
+            "method": method.upper(),
+            "mean": summary["mean"],
+            "std": summary["std"]
+        })
+
+summary_computational = pd.DataFrame(summary_computational)
+
+with localconverter(pandas2ri.converter):
+    globalenv["summary_computational"] = pandas2ri.py2rpy(
+        summary_computational
+    )
+
+# computational metrics chart 
+r("""
+    # Define output directory
+    output_dir <- "charts"
+
+    if (!dir.exists(output_dir)) {
+        dir.create(output_dir, recursive = TRUE)
+    }
+
+    metrics <- c(
+        "energy_wh",
+        "emissions_g_co2eq",
+        "duration_s"
+    )
+
+    for (metric_name in metrics) {
+
+        plot_data <- subset(
+            summary_computational,
+            metric == metric_name
         )
 
-        critical_value = t.ppf(0.95, df=gdl)
+        p <- ggplot2::ggplot(
+            plot_data,
+            ggplot2::aes(
+                x = method,
+                y = mean,
+                fill = method
+            )
+        ) +
+        ggplot2::geom_col(width = 0.6) +
+        ggplot2::geom_errorbar(
+            ggplot2::aes(
+                ymin = pmax(mean - std, 0),
+                ymax = mean + std
+            ),
+            width = 0.2
+        ) +
+        ggplot2::geom_text(
+            ggplot2::aes(
+                label = sprintf("%.4f", mean)
+            ),
+            vjust = -0.6,
+            size = 3
+        ) +
+        ggplot2::scale_fill_manual(
+            values = c(
+                "NCV" = "#4472C4",
+                "OOB" = "#ED7D31"
+            )
+        ) +
+        ggplot2::labs(
+            x = "Method",
+            y = metric_name,
+            title = metric_name
+        ) +
+        ggplot2::theme_minimal() +
+        ggplot2::theme(
+            legend.position = "none"
+        )
 
-        data["ci_lower"] = (
-            data["difference"]
-            - critical_value * data["se_difference"])
-
-        data["ci_upper"] = (
-            data["difference"]
-            + critical_value * data["se_difference"])
-
-    else:
-        raise ValueError("Alternative not valid")
-
-stats_values(df_performance, R-1,alternative = "two_sided")
-print(df_performance[[
-    "NCV_mean", "OOB_mean",
-    "difference", "t_statistic", "p_value", "ci_lower", "ci_upper"
-]])
+        # Save combined plot
+        ggplot2::ggsave(
+        filename = file.path(output_dir, paste0(metric_name, ".png")),
+        plot = p,
+        width = 6,
+        height = 4,
+        dpi = 300
+    )
+    }
+""")
 
 
-# -------------------- Hyperparameter stability --------------------------
+# combined chart 
+r("""
+    library(ggplot2)
+    library(patchwork)
 
-# Consistency of OOB and CV estimates: how often are the same configurations obtained?
-# How many configurations are identical, and if so, which ones?
+    # Define output directory
+    output_dir <- "charts"
 
-# grouped by index and fold, best configuration in all folds and n_estim
-best_ncv_config = ncv_all_config.groupby(["index", "fold"]).first()[
-    ["configuration", "n_estimators", "max_depth", "min_samples_leaf"]]
+    if (!dir.exists(output_dir)) {
+        dir.create(output_dir, recursive = TRUE)
+    }
 
-freq_ncv = (
-    best_ncv_config
-    .groupby(["configuration", "n_estimators"],dropna=False)
-    .size()
-    .reset_index(name="frequency")
-    .sort_values(by="frequency",ascending=False)
+    # Main performance plot
+    p <- ggplot(
+        summary_data,
+        aes(x = metric, y = mean, fill = method)
+    ) +
+    geom_col(
+        position = position_dodge(width = 0.8),
+        width = 0.7
+    ) +
+    geom_errorbar(
+        aes(ymin = mean - std, ymax = mean + std),
+        position = position_dodge(width = 0.8),
+        width = 0.2
+    ) +
+    geom_text(
+        aes(label = sprintf("%.4f", mean)),
+        position = position_dodge(width = 0.8),
+        vjust = -0.6,
+        size = 2.8
+    ) +
+    scale_y_continuous(
+        limits = c(0, 1),
+        breaks = seq(0, 1, by = 0.2),
+        expand = expansion(mult = c(0, 0.12))
+    ) +
+    scale_fill_manual(
+        values = c("NCV" = "#4472C4", "OOB" = "#ED7D31"),
+        name = "Method"
+    ) +
+    labs(
+        x = "Performance metric",
+        y = "Mean ± SD across datasets"
+    ) +
+    theme_minimal() +
+    theme(
+        legend.position = "bottom",
+        axis.text.x = element_text(angle = 35, hjust = 1)
+    )
+
+
+    # Function to create computational plots
+    create_computational_plot <- function(metric_name, y_label) {
+
+        plot_data <- subset(
+            summary_computational,
+            metric == metric_name
+        )
+
+        ggplot(
+            plot_data,
+            aes(x = method, y = mean, fill = method)
+        ) +
+        geom_col(width = 0.6) +
+        geom_errorbar(
+            aes(
+                ymin = pmax(mean - std, 0),
+                ymax = mean + std
+            ),
+            width = 0.2
+        ) +
+        geom_text(
+            aes(label = sprintf("%.4f", mean)),
+            vjust = -0.6,
+            size = 3
+        ) +
+        scale_fill_manual(
+            values = c("NCV" = "#4472C4", "OOB" = "#ED7D31")
+        ) +
+        scale_y_continuous(
+            expand = expansion(mult = c(0, 0.15))
+        ) +
+        labs(
+            x = NULL,
+            y = y_label,
+            title = metric_name
+        ) +
+        theme_minimal() +
+        theme(
+            legend.position = "none",
+            plot.title = element_text(size = 10)
+        )
+    }
+
+
+    # Create the three computational plots
+    p_energy <- create_computational_plot(
+        "energy_wh",
+        "Energy (Wh)"
+    )
+
+    p_emissions <- create_computational_plot(
+        "emissions_g_co2eq",
+        "Emissions (gCO2eq)"
+    )
+
+    p_duration <- create_computational_plot(
+        "duration_s",
+        "Duration (s)"
+    )
+
+
+    # Combine all four plots
+    combined_plot <- (
+        p /
+        (p_energy | p_emissions | p_duration)
+    ) +
+    plot_layout(
+        heights = c(2, 1)
+    )
+
+    # Save the final image
+    ggsave(
+        filename = file.path(output_dir, "combined_metrics.png"),
+        plot = combined_plot,
+        width = 14,
+        height = 9,
+        dpi = 300
+    )
+""")
+
+# -------------- display  the dataframe ----------------
+
+# Reshape dataframe
+comparison = summary_data.pivot(
+    index="metric",
+    columns="method",
+    values="mean"
 )
 
-best_oob_config = oob_all_config.groupby(["index", "fold"]).first()[
-    ["configuration", "n_estimators", "max_depth", "min_samples_leaf"]]
-freq_oob = (
-    best_oob_config
-    .groupby(["configuration", "n_estimators"],dropna=False)  
-    .size()
-    .reset_index(name="frequency")
-    .sort_values(by="frequency",ascending=False)
-)
-# Note: max_depth is replaced with NaN rather than None
-# If max_depth should contain None instead of NaN
-# freq_oob["max_depth"] = (freq_oob["max_depth"].fillna("None"))
-
-print(freq_oob)
-print(freq_ncv)
-
-
-# Plot the different configurations
-fig, ax = plt.subplots(1, 2, figsize=(14, 8))
-
-# OOB
-for index, df_grouped in oob_all_config.groupby("index"):
-    ax[0].plot(sorted(df_grouped["n_estimators"]), df_grouped["oob_training_mcc"], alpha=0.7, label=f"Index {index}")
-
-
-ax[0].set(xlabel="N. estimators", ylabel="MCC", title="OOB - Variability across row shuffles")
-#ax[0].legend(loc="right", bbox_to_anchor=(1.2, 0.2),ncol=1)
-
-# Nested CV
-for index, df_grouped in ncv_all_config.groupby("index"):
-    ax[1].plot(sorted(df_grouped["n_estimators"]), df_grouped["mean_training_mcc"], alpha=0.7, label=f"Index {index}")
-
-
-ax[1].set(xlabel="N. estimators", ylabel="MCC", title="Nested CV - Variability across row shuffles")
-
-plt.tight_layout()
-plt.show()
-
-
-# Check the variability of the in-sample estimates of the selected experiment
-
-index = 1
-fold = 0
-ncv_results = ncv_all_config[
-    (ncv_all_config["index"] == index) 
-    & (ncv_all_config["fold"] == fold)
-    ]
-
-oob_results = oob_all_config[
-    (oob_all_config["index"] == index) 
-    & (ncv_all_config["fold"] == fold)
-    ]
-ncv_results_plot = ncv_results.sort_values("n_estimators")
-oob_results_plot = oob_results.sort_values("n_estimators")
-
-fig, ax = plt.subplots(figsize=(10, 6))
-ax.plot(ncv_results_plot["n_estimators"],ncv_results_plot["mean_training_mcc"],
-    color="orange",label="Nested Cross-Validation", alpha=0.7)
-ax.plot(oob_results_plot["n_estimators"],oob_results_plot["oob_training_mcc"],
-    color="blue", label="OOB", alpha=0.7)
-
-ax.set_xlabel("N. estimators")
-ax.set_ylabel("Training MCC")
-ax.set_title("Training MCC: OOB vs Nested Cross-Validation")
-ax.legend()
-ax.grid(alpha = 0.5)
-plt.tight_layout()
-plt.show()
-
-
-# does the bias is costant ?
-# with this data you can calculate the bias for each configuration to understand whether is costant or not
-# you need an average measure for each configuration 
-
-# Merge OOB and CV results
-bias_df = oob_all_config.merge(
-    ncv_all_config,
-    on=["index","fold", "n_estimators"],
-    suffixes=("_oob", "_cv")
+# Calculate differences
+comparison["Abs diff"] = (
+    comparison["OOB"] - comparison["NCV"]
 )
 
-# Calculate bias
-bias_df["bias"] = (
-    bias_df["oob_training_mcc"] -
-    bias_df["mean_training_mcc"]
+comparison["Rel diff %"] = (
+    (comparison["OOB"] - comparison["NCV"])
+    / comparison["NCV"].abs()
+) * 100
+
+# Transpose dataframe
+comparison = comparison.T
+
+display(
+    comparison.style.format(
+        "{:+.5f}",
+        subset=["Abs diff", "Rel diff %"]
+    ).set_table_styles([
+        {"selector": "th, td", "props": [("border", "1px solid black")]}
+    ])
 )
 
-
-bias_summary = bias_df.groupby("n_estimators")["bias"].agg(
-    ["mean", "std"]
-).reset_index()
-
-fig, ax = plt.subplots(figsize=(9, 6))
-
-ax.plot(
-    bias_summary["n_estimators"],
-    bias_summary["mean"],
-    marker="o",
-    label="Mean bias"
+# Reshape dataframe
+comparison_comput = summary_computational.pivot(
+    index="metric",
+    columns="method",
+    values="mean"
 )
 
-ax.fill_between(
-    bias_summary["n_estimators"],
-    bias_summary["mean"] - bias_summary["std"],
-    bias_summary["mean"] + bias_summary["std"],
-    alpha=0.2,
-    label="± 1 SD"
-)
-
-ax.axhline(0, color="black", linestyle="--", alpha=0.7)
-
-ax.set(
-    xlabel="N. estimators",
-    ylabel="Bias (OOB - Nested CV)",
-    title="Mean bias across row shuffles"
-)
-
-ax.legend()
-plt.tight_layout()
-plt.show()
-
-# verify though ols
-result = linregress(
-    bias_df["n_estimators"],
-    bias_df["bias"]
-)
-
-print(f"Slope: {result.slope:.6f}")
-print(f"R-squared: {result.rvalue**2:.4f}")
-print(f"P-value: {result.pvalue:.6f}")
+display(comparison_comput.style.set_table_styles([
+        {"selector": "th, td", "props": [("border", "1px solid black")]}
+    ]))
