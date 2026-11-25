@@ -423,7 +423,7 @@ multiple_ncv_metrics = {}
 multiple_oob_metrics = {}
 
 # Parameters 
-n_stime = 50
+n_stime = 3
 
 # nested k fold 
 inner_k = 5 
@@ -600,53 +600,169 @@ for i in range(n_stime):
 # ---------------- save the results --------------------
 # ------------------- CONFIGURATIONS -------------------
 
-ncv_all_config = pd.concat(
-    {(i, k): df for i, folds in multiple_ncv_results.items()
-     for k, df in folds.items()},
-    names=["experiment", "fold"]
-).reset_index()
+def prepare_configurations(results, method, dataset):
 
-oob_all_config = pd.concat(
-    {(i, k): df for i, folds in multiple_oob_results.items()
-     for k, df in folds.items()},
-    names=["experiment", "fold"]
-).reset_index()
+    rows = []
 
-# Add method and dataset identifiers
-ncv_all_config["method"] = "NCV"
-oob_all_config["method"] = "OOB"
+    # Collect results for every experiment and fold
+    for experiment, folds in results.items():
 
-ncv_all_config["dataset"] = args.dataset
-oob_all_config["dataset"] = args.dataset
+        for fold, df in folds.items():
 
-all_config = pd.concat(
-    [ncv_all_config, oob_all_config],
-    ignore_index=True
+            temp = df.copy()
+
+            temp["dataset"] = dataset
+            temp["experiment"] = experiment
+            temp["fold"] = fold
+
+            rows.append(temp)
+
+    all_results = pd.concat(rows, ignore_index=True)
+
+    # Identify hyperparameters with more than one level
+    hyperparameters = [
+        col for col in param_grid.keys()
+        if col in all_results.columns
+        and all_results[col].nunique(dropna=False) > 1
+    ]
+
+    # Identify optimization metric
+    metric = (
+        "mean_training_mcc"
+        if method == "ncv"
+        else "oob_training_mcc"
+    )
+
+    # Keep only relevant columns
+    columns = [
+        "dataset",
+        "experiment",
+        "fold",
+        "configuration",
+        metric
+    ] + hyperparameters
+
+    all_results = all_results[columns].copy()
+
+    # Preserve configuration index for matching
+    all_results["_configuration_position"] = (
+        all_results["configuration"]
+    )
+
+    # Rename configuration, metric and hyperparameters
+    rename_columns = {
+        "configuration": f"configuration_{method}",
+        metric: f"{metric}_{method}"
+    }
+
+    rename_columns.update({
+        col: f"{col}_{method}"
+        for col in hyperparameters
+    })
+
+    all_results = all_results.rename(
+        columns=rename_columns
+    )
+
+    return all_results
+
+
+# Prepare NCV and OOB configurations
+
+ncv_all_config = prepare_configurations(
+    multiple_ncv_results,
+    method="ncv",
+    dataset=args.dataset
 )
+
+oob_all_config = prepare_configurations(
+    multiple_oob_results,
+    method="oob",
+    dataset=args.dataset
+)
+
+
+# Merge NCV and OOB configurations
+
+all_config = pd.merge(
+    ncv_all_config,
+    oob_all_config,
+    on=[
+        "dataset",
+        "experiment",
+        "fold",
+        "_configuration_position"
+    ],
+    how="outer",
+    validate="one_to_one"
+)
+
+# Remove temporary matching index
+
+all_config = all_config.drop(
+    columns="_configuration_position"
+)
+
+# Sort results
+all_config = all_config.sort_values(
+    ["experiment", "fold"]
+).reset_index(drop=True)
 
 
 # ------------------- METRICS -------------------
 
+# Create NCV metrics dataframe
+
 ncv_all_metrics = pd.DataFrame.from_dict(
-    multiple_ncv_metrics, orient="index"
+    multiple_ncv_metrics,
+    orient="index"
 ).reset_index(names="experiment")
 
+# Create OOB metrics dataframe
 oob_all_metrics = pd.DataFrame.from_dict(
-    multiple_oob_metrics, orient="index"
+    multiple_oob_metrics,
+    orient="index"
 ).reset_index(names="experiment")
 
-# Add method and dataset identifiers
-ncv_all_metrics["method"] = "NCV"
-oob_all_metrics["method"] = "OOB"
-
+# Add dataset identifier
 ncv_all_metrics["dataset"] = args.dataset
 oob_all_metrics["dataset"] = args.dataset
 
-all_metrics = pd.concat(
-    [ncv_all_metrics, oob_all_metrics],
-    ignore_index=True
+
+# Rename metric columns
+
+ncv_all_metrics = ncv_all_metrics.rename(
+    columns={
+        col: f"{col}_ncv"
+        for col in ncv_all_metrics.columns
+        if col not in ["dataset", "experiment"]
+    }
 )
 
+oob_all_metrics = oob_all_metrics.rename(
+    columns={
+        col: f"{col}_oob"
+        for col in oob_all_metrics.columns
+        if col not in ["dataset", "experiment"]
+    }
+)
+
+
+# Merge NCV and OOB metrics
+
+all_metrics = pd.merge(
+    ncv_all_metrics,
+    oob_all_metrics,
+    on=["dataset", "experiment"],
+    how="outer",
+    validate="one_to_one"
+)
+
+# Sort results
+
+all_metrics = all_metrics.sort_values(
+    ["experiment"]
+).reset_index(drop=True)
 
 # ------------------- SAVE TEMPORARY RESULTS -------------------
 
