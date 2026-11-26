@@ -1,7 +1,4 @@
 
-
-
-
 # Calculate the metrics for each training run and then compute their average
 
 df_metrics = pd.DataFrame({
@@ -22,8 +19,7 @@ print(df_metrics)
 # con griglia
 # dividere metriche e altre variabili
 
-#hpc-disco@unimib.it
-# Eclipse Theia
+
 
 # Comparison of the average metric values
 # emissions data are not between 0 and 1 

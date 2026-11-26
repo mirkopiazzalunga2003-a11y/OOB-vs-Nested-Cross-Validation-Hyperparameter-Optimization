@@ -34,6 +34,14 @@ param_grid = {
 # n_estimators, max_features, max_samples ( based on the paper Tunability: Importance of Hyperparameters of Machine Algorithms)
 # parameters to reduce the complexity and possible overfitting: max_depth, min_samples_leaf
 
+# n_estimators = list(range(50, 1001, 50))
+# max_features = ["sqrt", "log2", 0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
+# max_samples = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, None]
+# max_depth = [2, 3, 4, 5, 7, 10, 15, 20, 30,  None]
+# min_samples_leaf = [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50]
+
+
+
 # Consider the last column as the target
 
 multiple_ncv_results = {}

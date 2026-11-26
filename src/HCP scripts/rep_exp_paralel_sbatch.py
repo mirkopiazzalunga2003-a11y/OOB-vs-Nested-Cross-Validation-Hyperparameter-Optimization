@@ -397,7 +397,7 @@ seed = 11
 
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": list(range(100,401,100)),
+    "n_estimators": [100],
 
     # correlations between trees 
     "max_features": ["sqrt"],
@@ -407,7 +407,7 @@ param_grid = {
     # complexity of each tree 
     "min_samples_leaf": [1],  
     "min_samples_split": [2],
-    "max_depth": [None],
+    "max_depth": [2, 3, 4, 5, 7, 10, 15, 20, 30,  None],
     "max_leaf_nodes": [None],
     "ccp_alpha": [0.0],
 
@@ -423,7 +423,7 @@ multiple_ncv_metrics = {}
 multiple_oob_metrics = {}
 
 # Parameters 
-n_stime = 3
+n_stime = 50
 
 # nested k fold 
 inner_k = 5 

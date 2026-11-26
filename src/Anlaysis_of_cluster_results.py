@@ -2,13 +2,14 @@ import os
 os.chdir(r"C:\\Users\\mirko\\Desktop\\OOB_vs_Nested_Cross_Validation")
 
 import pandas as pd
+from IPython.display import display
 
 from rpy2.robjects import r, pandas2ri, globalenv
 from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 
 # read all the csv 
-all_metrics = pd.read_csv("results\\cluster_results_prova\\all_metrics.csv")
+all_metrics = pd.read_csv("results\\cluster_results_features\\all_metrics.csv")
 
 mean_metrics = (
     all_metrics
@@ -82,12 +83,10 @@ r("""
         position = ggplot2::position_dodge(width = 0.8),
         width = 0.2
     ) +
-    ggplot2::geom_text(
-        ggplot2::aes(label = sprintf("%.4f", mean)),
-        position = ggplot2::position_dodge(width = 0.8),
-        vjust = -0.6,
-        size = 2.8
-    ) +
+
+    # add this row to have values
+    #ggplot2::geom_text( ggplot2::aes(label = sprintf("%.4f", mean)),position = ggplot2::position_dodge(width = 0.8),vjust = -0.6,size = 2.8) +
+    
     ggplot2::scale_y_continuous(
         limits = c(0, 1),
         breaks = seq(0, 1, by = 0.2),
@@ -355,9 +354,9 @@ r("""
     )
 """)
 
-# -------------- display  the dataframe ----------------
+# -------------- display  the dataframes ----------------
 
-# Reshape dataframe
+# Reshape metrics dataframe
 comparison = summary_data.pivot(
     index="metric",
     columns="method",
@@ -374,8 +373,6 @@ comparison["Rel diff %"] = (
     / comparison["NCV"].abs()
 ) * 100
 
-# Transpose dataframe
-comparison = comparison.T
 
 display(
     comparison.style.format(
@@ -386,7 +383,7 @@ display(
     ])
 )
 
-# Reshape dataframe
+# Reshape comput dataframe
 comparison_comput = summary_computational.pivot(
     index="metric",
     columns="method",
@@ -396,3 +393,4 @@ comparison_comput = summary_computational.pivot(
 display(comparison_comput.style.set_table_styles([
         {"selector": "th, td", "props": [("border", "1px solid black")]}
     ]))
+
