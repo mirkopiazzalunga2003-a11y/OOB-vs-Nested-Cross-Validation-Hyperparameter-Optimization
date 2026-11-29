@@ -9,7 +9,12 @@ from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 
 # read all the csv 
-all_metrics = pd.read_csv("results\\cluster_results_features\\all_metrics.csv")
+all_metrics = pd.read_csv("results\\cluster_results_max_samples\\all_metrics.csv")
+
+# output directory 
+output_dir = "charts//max_samples"
+os.makedirs(output_dir, exist_ok=True)
+globalenv["output_dir"] = output_dir
 
 mean_metrics = (
     all_metrics
@@ -21,12 +26,12 @@ mean_metrics = (
 # ------------------- Metrics estimation --------------------------
 
 # Select performance metrics, excluding computational metrics
-excluded = ["energy_wh", "emissions_g_co2eq", "duration_s"]
+computational_metrics = ["energy_wh", "emissions_g_co2eq", "duration_s"]
 
 metric_cols = [
     col for col in mean_metrics.columns
     if col.endswith(("_ncv", "_oob"))
-    and not any(x in col.lower() for x in excluded)
+    and not any(x in col.lower() for x in computational_metrics)
 ]
 
 # Convert data to long format
@@ -55,75 +60,9 @@ with localconverter(pandas2ri.converter):
 
 # Load R plotting library
 ggplot2 = importr("ggplot2")
-
-
-# Transfer summary data to R
-with localconverter(pandas2ri.converter):
-    globalenv["summary_data"] = pandas2ri.py2rpy(summary_data)
-
-# Generate a single grouped bar plot
-r("""
-    # Define output directory
-    output_dir <- "charts"
-
-    if (!dir.exists(output_dir)) {
-        dir.create(output_dir, recursive = TRUE)
-    }
-
-    p <- ggplot2::ggplot(
-        summary_data,
-        ggplot2::aes(x = metric, y = mean, fill = method)
-    ) +
-    ggplot2::geom_col(
-        position = ggplot2::position_dodge(width = 0.8),
-        width = 0.7
-    ) +
-    ggplot2::geom_errorbar(
-        ggplot2::aes(ymin = mean - std, ymax = mean + std),
-        position = ggplot2::position_dodge(width = 0.8),
-        width = 0.2
-    ) +
-
-    # add this row to have values
-    #ggplot2::geom_text( ggplot2::aes(label = sprintf("%.4f", mean)),position = ggplot2::position_dodge(width = 0.8),vjust = -0.6,size = 2.8) +
-    
-    ggplot2::scale_y_continuous(
-        limits = c(0, 1),
-        breaks = seq(0, 1, by = 0.2),
-        expand = ggplot2::expansion(mult = c(0, 0.12))
-    ) +
-    ggplot2::scale_fill_manual(
-        values = c("NCV" = "#4472C4", "OOB" = "#ED7D31"),
-        name = "Method"
-    ) +
-    ggplot2::labs(
-        x = "Performance metric",
-        y = "Mean ± SD across datasets"
-    ) +
-    ggplot2::theme_minimal() +
-    ggplot2::theme(
-        legend.position = "bottom",
-        axis.text.x = ggplot2::element_text(
-            angle = 35,
-            hjust = 1
-        )
-    )
-    ggplot2::ggsave(
-        filename = file.path(output_dir,"all_metrics.png"),
-        plot = p,
-        width = 12,
-        height = 6,
-        dpi = 300
-    )
-
-""")
+patchwork = importr("patchwork")
 
 # plot for comutational metrics 
-computational_metrics = [
-    "energy_wh",
-    "emissions_g_co2eq",
-    "duration_s"
-]
 
 summary_computational = []
 
@@ -149,87 +88,8 @@ with localconverter(pandas2ri.converter):
         summary_computational
     )
 
-# computational metrics chart 
-r("""
-    # Define output directory
-    output_dir <- "charts"
-
-    if (!dir.exists(output_dir)) {
-        dir.create(output_dir, recursive = TRUE)
-    }
-
-    metrics <- c(
-        "energy_wh",
-        "emissions_g_co2eq",
-        "duration_s"
-    )
-
-    for (metric_name in metrics) {
-
-        plot_data <- subset(
-            summary_computational,
-            metric == metric_name
-        )
-
-        p <- ggplot2::ggplot(
-            plot_data,
-            ggplot2::aes(
-                x = method,
-                y = mean,
-                fill = method
-            )
-        ) +
-        ggplot2::geom_col(width = 0.6) +
-        ggplot2::geom_errorbar(
-            ggplot2::aes(
-                ymin = pmax(mean - std, 0),
-                ymax = mean + std
-            ),
-            width = 0.2
-        ) +
-        ggplot2::geom_text(
-            ggplot2::aes(
-                label = sprintf("%.4f", mean)
-            ),
-            vjust = -0.6,
-            size = 3
-        ) +
-        ggplot2::scale_fill_manual(
-            values = c(
-                "NCV" = "#4472C4",
-                "OOB" = "#ED7D31"
-            )
-        ) +
-        ggplot2::labs(
-            x = "Method",
-            y = metric_name,
-            title = metric_name
-        ) +
-        ggplot2::theme_minimal() +
-        ggplot2::theme(
-            legend.position = "none"
-        )
-
-        # Save combined plot
-        ggplot2::ggsave(
-        filename = file.path(output_dir, paste0(metric_name, ".png")),
-        plot = p,
-        width = 6,
-        height = 4,
-        dpi = 300
-    )
-    }
-""")
-
-
 # combined chart 
 r("""
-    library(ggplot2)
-    library(patchwork)
-
-    # Define output directory
-    output_dir <- "charts"
-
     if (!dir.exists(output_dir)) {
         dir.create(output_dir, recursive = TRUE)
     }
@@ -246,13 +106,15 @@ r("""
     geom_errorbar(
         aes(ymin = mean - std, ymax = mean + std),
         position = position_dodge(width = 0.8),
-        width = 0.2
+        width = 0.2,
+        linewidth = 0.2
     ) +
     geom_text(
-        aes(label = sprintf("%.4f", mean)),
+        aes(label = sprintf("%.3f", mean)),
         position = position_dodge(width = 0.8),
         vjust = -0.6,
-        size = 2.8
+        size = 3.2,
+        fontface = "bold"
     ) +
     scale_y_continuous(
         limits = c(0, 1),
@@ -292,12 +154,14 @@ r("""
                 ymin = pmax(mean - std, 0),
                 ymax = mean + std
             ),
-            width = 0.2
+            width = 0.2,
+            linewidth = 0.2
         ) +
         geom_text(
-            aes(label = sprintf("%.4f", mean)),
+            aes(label = sprintf("%.3f", mean)),
             vjust = -0.6,
-            size = 3
+            size = 3.2,
+            fontface = "bold"
         ) +
         scale_fill_manual(
             values = c("NCV" = "#4472C4", "OOB" = "#ED7D31")
@@ -393,4 +257,52 @@ comparison_comput = summary_computational.pivot(
 display(comparison_comput.style.set_table_styles([
         {"selector": "th, td", "props": [("border", "1px solid black")]}
     ]))
+
+# -------------- analysis of a single dataset -------------------
+# which dataset ? 
+mean_metrics.loc[:,"dataset"]
+
+# Select dataset
+selected_dataset = mean_metrics["dataset"].iloc[2]
+
+# Retrieve dataset metrics
+dataset_metrics = mean_metrics.loc[
+    mean_metrics["dataset"] == selected_dataset,
+    ["dataset"] + metric_cols
+]
+
+# Reshape into comparison table
+dataset_comparison = dataset_metrics.melt(
+    id_vars="dataset",
+    var_name="metric_method",
+    value_name="value"
+)
+
+dataset_comparison[["metric", "method"]] = (
+    dataset_comparison["metric_method"]
+    .str.rsplit("_", n=1, expand=True)
+)
+
+dataset_comparison = dataset_comparison.pivot(
+    index="metric",
+    columns="method",
+    values="value"
+)
+dataset_comparison.columns = dataset_comparison.columns.str.upper()
+
+dataset_comparison["Abs diff"] = (
+    dataset_comparison["OOB"] - dataset_comparison["NCV"]
+)
+dataset_comparison["Rel diff %"] = (
+    (dataset_comparison["OOB"] - dataset_comparison["NCV"])
+    / dataset_comparison["NCV"].abs()
+) * 100
+
+display(dataset_comparison.style.format(
+        "{:+.5f}",
+        subset=["Abs diff", "Rel diff %"]
+    ).set_table_styles([
+        {"selector": "th, td", "props": [("border", "1px solid black")]}
+    ]))
+
 

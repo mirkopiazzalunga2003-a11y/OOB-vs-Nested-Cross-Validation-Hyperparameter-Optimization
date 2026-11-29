@@ -397,7 +397,7 @@ seed = 11
 
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
-    "n_estimators": [100],
+    "n_estimators": [50,100,200,300,400,500,750,1000,1500],
 
     # correlations between trees 
     "max_features": ["sqrt"],
@@ -407,7 +407,7 @@ param_grid = {
     # complexity of each tree 
     "min_samples_leaf": [1],  
     "min_samples_split": [2],
-    "max_depth": [2, 3, 4, 5, 7, 10, 15, 20, 30,  None],
+    "max_depth": [None],
     "max_leaf_nodes": [None],
     "ccp_alpha": [0.0],
 
@@ -493,6 +493,9 @@ for i in range(n_stime):
         # Retrieve the best configuration for the current experiment and fold
         best_params = multiple_ncv_results[i][k].iloc[0]
 
+        # Replace NaN values with None
+        best_params = best_params.where(pd.notna(best_params), None)
+
         # Initialize the model using the best hyperparameters
         model_ncv = RandomForestClassifier(
             max_features=best_params["max_features"],
@@ -505,7 +508,7 @@ for i in range(n_stime):
             ccp_alpha=best_params["ccp_alpha"],
             n_estimators=best_params["n_estimators"],
             random_state=seed,
-            n_jobs=1
+            n_jobs=4
         )
 
         # Fit the model on the entire outer training set
@@ -553,6 +556,9 @@ for i in range(n_stime):
         # Retrieve the best configuration for the current experiment and fold
         best_params = multiple_oob_results[i][k].iloc[0]
 
+        # Replace NaN values with None
+        best_params = best_params.where(pd.notna(best_params), None)
+
         # sulla config migliore devo andare a calcolare valori di outpu e salvarli 
         model_oob = RandomForestClassifier(
             max_features=best_params["max_features"],
@@ -565,7 +571,7 @@ for i in range(n_stime):
             ccp_alpha=best_params["ccp_alpha"],
             n_estimators=best_params["n_estimators"],
             random_state=seed,
-            n_jobs=1
+            n_jobs=4
         )
         model_oob.fit(X_inner_train,y_inner_train)
         
