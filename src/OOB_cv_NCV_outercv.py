@@ -39,8 +39,29 @@ param_grid = {
 # max_samples = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, None]
 # max_depth = [2, 3, 4, 5, 7, 10, 15, 20, 30,  None]
 # min_samples_leaf = [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50]
+'''
+# multivar configuration 
+param_grid = {
+    "n_estimators": [100, 200, 400],
+    "max_features": ["sqrt", 0.5, 1.0],
+    "max_samples": [0.5, 0.75, 1.0],
+    "max_depth": [3, 10, None],
+    # Fixed hyperparameters
+    "min_samples_leaf": [1],
+    "min_samples_split": [2],
+    "max_leaf_nodes": [None],
+    "ccp_alpha": [0.0],
+    "criterion": ["gini"]
+}'''
 
-
+# integer parameter
+int_params = [
+    "max_depth",
+    "min_samples_leaf",
+    "min_samples_split",
+    "max_leaf_nodes",
+    "n_estimators"
+]
 
 # Consider the last column as the target
 
@@ -117,6 +138,15 @@ for i in range(n_stime):
         # Retrieve the best configuration for the current experiment and fold
         best_params = multiple_ncv_results[i][k].iloc[0]
 
+        # Replace NaN values with None
+        best_params = best_params.where(pd.notna(best_params), None)
+
+        # convert values in int 
+        for param in int_params:
+            if best_params[param] is not None:
+                best_params[param] = int(best_params[param])
+        print(best_params)
+        print(best_params.apply(type))
         # Initialize the model using the best hyperparameters
         model_ncv = RandomForestClassifier(
             max_features=best_params["max_features"],
@@ -179,6 +209,14 @@ for i in range(n_stime):
 
         # Retrieve the best configuration for the current experiment and fold
         best_params = multiple_oob_results[i][k].iloc[0]
+
+        # Replace NaN values with None
+        best_params = best_params.where(pd.notna(best_params), None)
+
+        # convert values in int 
+        for param in int_params:
+            if best_params[param] is not None:
+                best_params[param] = int(best_params[param])
 
         # sulla config migliore devo andare a calcolare valori di outpu e salvarli 
         model_oob = RandomForestClassifier(

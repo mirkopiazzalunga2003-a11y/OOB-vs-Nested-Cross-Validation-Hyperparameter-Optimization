@@ -19,7 +19,7 @@ module load amd/gcc-8.5.0/miniforge3
 cd "$HOME/crossvalidation"
 
 # Dataset
-DATASET="dataset_Belgrade2021_pediatric_brain_tumor_plos_one_0259095_cleaned_V2.csv"
+DATASET="Takashi2019_diabetes_type1_dataset_preprocessed.csv"
 
 echo "================================"
 echo "JOB STARTED"

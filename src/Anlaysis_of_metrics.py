@@ -9,10 +9,46 @@ from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 
 # read all the csv 
-all_metrics = pd.read_csv("results\\cluster_results_max_samples\\all_metrics.csv")
+all_metrics = pd.read_csv("results\\cluster_results_features\\all_metrics.csv")
+
+# replace dataset names
+dataset_names = {
+    "10_7717_peerj_5665_dataYM2018_neuroblastoma_V2.csv":
+        "neuroblastoma_2018",
+
+    "dataset_Belgrade2021_pediatric_brain_tumor_plos_one_0259095_cleaned_V2.csv":
+        "pediatric_brain_tumors_Belgrade2021",
+
+    "dataset_Taipei2018_colorectal_cancer_EHRs_plos_one_0200893_final_cleaned.csv":
+        "colorectal_cancer_Taipei2018",
+
+    "journal.pone.0148699_S1_Text_Sepsis_SIRS_EDITED.csv":
+        "sepsis_SIRS_2015",
+
+    "journal.pone.0158570_S2File_depression_heart_failure.csv":
+        "depression_heart_failure_2016",
+
+    "journal.pone.0175818_S1Dataset_Spain_cardiac_arrest_EDITED_V2.csv":
+        "cardiac_arrest_Spain2017",
+
+    "Munich2019_dataset_plos_one_0221502_glioblastoma_dataset.csv":
+        "glioblastoma_Munich2019",
+
+    "sepsis_MIMIC_IV_github-com-yuyinglu2000-Sepsis-Mortality_data_after_cleaning_V2.csv":
+        "sepsis_mortality_MIMICIV",
+
+    "Takashi2019_diabetes_type1_dataset_preprocessed.csv":
+        "diabetes_type_one_2019",
+
+    "Utrecht2019_dataset_plos_one_0222717_s001.csv":
+        "dataset_Utrecht2019"
+}
+
+# Rename dataset identifiers in a DataFrame
+all_metrics["dataset"] = all_metrics["dataset"].replace(dataset_names)
 
 # output directory 
-output_dir = "charts//max_samples"
+output_dir = "charts//features"
 os.makedirs(output_dir, exist_ok=True)
 globalenv["output_dir"] = output_dir
 
@@ -110,7 +146,7 @@ r("""
         linewidth = 0.2
     ) +
     geom_text(
-        aes(label = sprintf("%.3f", mean)),
+        aes(label = sprintf("%.5f", mean)),
         position = position_dodge(width = 0.8),
         vjust = -0.6,
         size = 3.2,
@@ -132,7 +168,10 @@ r("""
     theme_minimal() +
     theme(
         legend.position = "bottom",
-        axis.text.x = element_text(angle = 35, hjust = 1)
+        axis.text.x = element_text(
+            angle = 0,
+            hjust = 0.5
+        )
     )
 
 
@@ -158,7 +197,7 @@ r("""
             linewidth = 0.2
         ) +
         geom_text(
-            aes(label = sprintf("%.3f", mean)),
+            aes(label = sprintf("%.5f", mean)),
             vjust = -0.6,
             size = 3.2,
             fontface = "bold"
@@ -182,7 +221,7 @@ r("""
     }
 
 
-    # Create the three computational plots
+    # Create computational plots
     p_energy <- create_computational_plot(
         "energy_wh",
         "Energy (Wh)"
@@ -199,25 +238,98 @@ r("""
     )
 
 
-    # Combine all four plots
+    # Calculate NCV / OOB ratios
+    ratio_data <- summary_computational |>
+        dplyr::filter(method %in% c("NCV", "OOB")) |>
+        dplyr::group_by(metric, method) |>
+        dplyr::summarise(
+            mean = mean(mean, na.rm = TRUE),
+            .groups = "drop"
+        ) |>
+        tidyr::pivot_wider(
+            names_from = method,
+            values_from = mean
+        ) |>
+        dplyr::mutate(
+            ratio = dplyr::if_else(
+                !is.na(OOB) & OOB != 0 & !is.na(NCV),
+                NCV / OOB,
+                NA_real_
+            ),
+            Metric = dplyr::recode(
+                metric,
+                "energy_wh" = "Energy",
+                "emissions_g_co2eq" = "CO2 emissions",
+                "duration_s" = "Execution time"
+            ),
+            Comparison = ifelse(
+                is.na(ratio),
+                "N/A",
+                sprintf("NCV = OOB × %.2f", ratio)
+            )
+        ) |>
+        dplyr::select(
+            Metric,
+            Comparison
+        ) |>
+        dplyr::slice(
+            match(
+                c("Energy", "CO2 emissions", "Execution time"),
+                Metric
+            )
+        )
+
+
+    # Create ratio table
+    table_plot <- gridExtra::tableGrob(
+        ratio_data,
+        rows = NULL,
+        theme = gridExtra::ttheme_minimal(
+            base_size = 13,
+            core = list(
+                fg_params = list(
+                    hjust = 0.5,
+                    x = 0.5
+                )
+            ),
+            colhead = list(
+                fg_params = list(
+                    fontface = "bold"
+                )
+            )
+        )
+    )
+
+
+    # Combine computational plots and table
+    computational_row <- (
+        p_energy | p_emissions | p_duration |
+        patchwork::wrap_elements(table_plot)
+    ) +
+    plot_layout(
+        widths = c(1, 1, 1, 1.15)
+    )
+
+
+    # Combine all plots
     combined_plot <- (
         p /
-        (p_energy | p_emissions | p_duration)
+        computational_row
     ) +
     plot_layout(
         heights = c(2, 1)
     )
 
-    # Save the final image
+
+    # Save final image
     ggsave(
         filename = file.path(output_dir, "combined_metrics.png"),
         plot = combined_plot,
-        width = 14,
+        width = 17,
         height = 9,
         dpi = 300
     )
 """)
-
 # -------------- display  the dataframes ----------------
 
 # Reshape metrics dataframe
@@ -304,5 +416,6 @@ display(dataset_comparison.style.format(
     ).set_table_styles([
         {"selector": "th, td", "props": [("border", "1px solid black")]}
     ]))
+
 
 

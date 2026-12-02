@@ -2,6 +2,7 @@ import os
 os.chdir(r"C:\Users\mirko\Desktop\OOB_vs_Nested_Cross_Validation")
 
 import pandas as pd
+import numpy as np
 from scipy.stats import spearmanr, kendalltau
 from rpy2.robjects import r, pandas2ri, globalenv
 from rpy2.robjects.conversion import localconverter
@@ -11,8 +12,9 @@ from rpy2.robjects.packages import importr
 
 # read results 
 all_config = pd.read_csv("results/cluster_results_max_samples/all_configurations.csv")
-all_config["dataset_short"] = all_config["dataset"].str[:20]
-df = all_config.copy()
+
+# replace Nan with None 
+all_config = all_config.replace({np.nan: None})
 
 # define the hyperparameters and its configurations in order as you train the model
 # features
@@ -29,6 +31,42 @@ parameter_order = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, None]
 output_dir = "charts//max_samples"
 os.makedirs(output_dir, exist_ok=True)
 globalenv["output_dir"] = output_dir
+
+dataset_names = {
+    "10_7717_peerj_5665_dataYM2018_neuroblastoma_V2.csv":
+        "neuroblastoma_2018",
+
+    "dataset_Belgrade2021_pediatric_brain_tumor_plos_one_0259095_cleaned_V2.csv":
+        "pediatric_brain_tumors_Belgrade2021",
+
+    "dataset_Taipei2018_colorectal_cancer_EHRs_plos_one_0200893_final_cleaned.csv":
+        "colorectal_cancer_Taipei2018",
+
+    "journal.pone.0148699_S1_Text_Sepsis_SIRS_EDITED.csv":
+        "sepsis_SIRS_2015",
+
+    "journal.pone.0158570_S2File_depression_heart_failure.csv":
+        "depression_heart_failure_2016",
+
+    "journal.pone.0175818_S1Dataset_Spain_cardiac_arrest_EDITED_V2.csv":
+        "cardiac_arrest_Spain2017",
+
+    "Munich2019_dataset_plos_one_0221502_glioblastoma_dataset.csv":
+        "glioblastoma_Munich2019",
+
+    "sepsis_MIMIC_IV_github-com-yuyinglu2000-Sepsis-Mortality_data_after_cleaning_V2.csv":
+        "sepsis_mortality_MIMICIV",
+
+    "Takashi2019_diabetes_type1_dataset_preprocessed.csv":
+        "diabetes_type_one_2019",
+
+    "Utrecht2019_dataset_plos_one_0222717_s001.csv":
+        "dataset_Utrecht2019"
+}
+
+# Rename dataset identifiers in a DataFrame
+all_config["dataset_short"] = all_config["dataset"].replace(dataset_names)
+df = all_config.copy()
 
 # considering metrics 
 ncv_col = "mean_training_mcc_ncv"

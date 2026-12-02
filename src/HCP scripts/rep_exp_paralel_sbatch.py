@@ -371,14 +371,6 @@ DATA_DIR = PROJECT_DIR / "data"
 # results directory 
 RESULTS_DIR = PROJECT_DIR / "results"
 
-# directory 
-NCV_DIR = RESULTS_DIR / "ncv"
-OOB_DIR = RESULTS_DIR / "oob"
-
-# create folds if do not exist
-NCV_DIR.mkdir(parents=True, exist_ok=True)
-OOB_DIR.mkdir(parents=True, exist_ok=True)
-
 # dataset# Dataset
 DATA_FILE = DATA_DIR / args.dataset
 
@@ -398,23 +390,47 @@ seed = 11
 # Shuffle the dataset rows, retrain the models n times, and observe the changes
 param_grid = {
     "n_estimators": [50,100,200,300,400,500,750,1000,1500],
-
-    # correlations between trees 
     "max_features": ["sqrt"],
-    # number of observations to consider in each tree
     "max_samples": [None],
-
-    # complexity of each tree 
-    "min_samples_leaf": [1],  
-    "min_samples_split": [2],
     "max_depth": [None],
+    # Fixed hyperparameters
+    "min_samples_leaf": [1],
+    "min_samples_split": [2],
     "max_leaf_nodes": [None],
     "ccp_alpha": [0.0],
-
-    # criterion of splitting
     "criterion": ["gini"]
 }
 # Consider the last column as the target
+
+# n_estimators = [50,100,200,300,400,500,750,1000,1500]
+# max_features = ["sqrt", "log2", 0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
+# max_samples = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, None]
+# max_depth = [2, 3, 4, 5, 7, 10, 15, 20, 30,  None]
+# min_samples_leaf = [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50]
+'''
+# multivar configuration 
+param_grid = {
+    "n_estimators": [100, 200, 400],
+    "max_features": ["sqrt", 0.5, 1.0],
+    "max_samples": [0.5, 0.75, 1.0],
+    "max_depth": [3, 10, None],
+    # Fixed hyperparameters
+    "min_samples_leaf": [1],
+    "min_samples_split": [2],
+    "max_leaf_nodes": [None],
+    "ccp_alpha": [0.0],
+    "criterion": ["gini"]
+}
+'''
+
+# integer parameter
+int_params = [
+    "max_depth",
+    "min_samples_leaf",
+    "min_samples_split",
+    "max_leaf_nodes",
+    "n_estimators"
+]
 
 multiple_ncv_results = {}
 multiple_oob_results = {}
@@ -496,6 +512,11 @@ for i in range(n_stime):
         # Replace NaN values with None
         best_params = best_params.where(pd.notna(best_params), None)
 
+        # convert values in int 
+        for param in int_params:
+            if best_params[param] is not None:
+                best_params[param] = int(best_params[param])
+
         # Initialize the model using the best hyperparameters
         model_ncv = RandomForestClassifier(
             max_features=best_params["max_features"],
@@ -558,6 +579,11 @@ for i in range(n_stime):
 
         # Replace NaN values with None
         best_params = best_params.where(pd.notna(best_params), None)
+
+        # convert values in int 
+        for param in int_params:
+            if best_params[param] is not None:
+                best_params[param] = int(best_params[param])
 
         # sulla config migliore devo andare a calcolare valori di outpu e salvarli 
         model_oob = RandomForestClassifier(
