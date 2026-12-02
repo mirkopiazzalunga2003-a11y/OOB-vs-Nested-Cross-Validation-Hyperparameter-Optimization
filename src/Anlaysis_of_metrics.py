@@ -8,8 +8,20 @@ from rpy2.robjects import r, pandas2ri, globalenv
 from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 
+# select which hyperaparameter 
+hyperparameter = "n_estimators"
+# hyperparameter = "max_features"
+# hyperparameter = "max_samples"
+# hyperparameter = "max_depth"
+
 # read all the csv 
-all_metrics = pd.read_csv("results\\cluster_results_features\\all_metrics.csv")
+input_file = f"results/cluster_results_{hyperparameter}/all_metrics.csv"
+all_metrics = pd.read_csv(input_file)
+
+# output directory 
+output_dir = f"charts/{hyperparameter}"
+os.makedirs(output_dir, exist_ok=True)
+globalenv["output_dir"] = output_dir
 
 # replace dataset names
 dataset_names = {
@@ -46,11 +58,6 @@ dataset_names = {
 
 # Rename dataset identifiers in a DataFrame
 all_metrics["dataset"] = all_metrics["dataset"].replace(dataset_names)
-
-# output directory 
-output_dir = "charts//features"
-os.makedirs(output_dir, exist_ok=True)
-globalenv["output_dir"] = output_dir
 
 mean_metrics = (
     all_metrics

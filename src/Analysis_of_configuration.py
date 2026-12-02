@@ -10,25 +10,41 @@ from rpy2.robjects.packages import importr
 
 # ------- General settings -------
 
+# define the hyperparameters and its configurations in order as you train the model
+
+
+# features
+hyperparameter = "max_features"
+parameter_order = ["log2", "sqrt", "0.1", "0.2", "0.3", "0.5", "0.7", "1.0"]
+
+
+'''
+# max samples
+hyperparameter = "max_samples"
+parameter_order = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, None]
+'''
+
+'''
+# max deapth
+hyperparameter = "max_depth"
+parameter_order = [2, 3, 4, 5, 7, 10, 15, 20, 30,  None]
+'''
+
+'''
+# n_estimators
+hyperparameter = "n_estimators"
+parameter_order = [50,100,200,300,400,500,750,1000,1500]
+'''
+
 # read results 
-all_config = pd.read_csv("results/cluster_results_max_samples/all_configurations.csv")
+input_file = f"results/cluster_results_{hyperparameter}/all_configurations.csv"
+all_config = pd.read_csv(input_file)
 
 # replace Nan with None 
 all_config = all_config.replace({np.nan: None})
 
-# define the hyperparameters and its configurations in order as you train the model
-# features
-'''
-hyperparameter = "max_features"
-parameter_order = ["log2", "sqrt", "0.1", "0.2", "0.3", "0.5", "0.7", "1.0"]
-'''
-
-# max samples
-hyperparameter = "max_samples"
-parameter_order = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, None]
-
 # output for charts
-output_dir = "charts//max_samples"
+output_dir = f"charts/{hyperparameter}"
 os.makedirs(output_dir, exist_ok=True)
 globalenv["output_dir"] = output_dir
 
@@ -175,79 +191,6 @@ r("""
         width = 12, height = 8, dpi = 300
 )
 """)
-
-# ------- Training MCC distributions and differences -------
-# not really usefull code
-pair_data = df[["dataset_short", ncv_col, oob_col]].dropna().copy()
-pair_data["difference"] = pair_data[oob_col] - pair_data[ncv_col]
-
-scatter_data = pair_data.rename(columns={ncv_col: "mcc_ncv", oob_col: "mcc_oob"})
-difference_data = pair_data[["dataset_short", "difference"]].copy()
-
-with localconverter(pandas2ri.converter):
-    globalenv["scatter_data"] = pandas2ri.py2rpy(scatter_data)
-    globalenv["difference_data"] = pandas2ri.py2rpy(difference_data)
-
-r("""
-    density_data <- rbind(
-        data.frame(dataset_short = as.character(scatter_data$dataset_short),
-                   method = "NCV", mcc = scatter_data$mcc_ncv),
-        data.frame(dataset_short = as.character(scatter_data$dataset_short),
-                   method = "OOB", mcc = scatter_data$mcc_oob)
-    )
-
-    density_data$method <- factor(density_data$method, levels = c("NCV", "OOB"))
-    datasets <- unique(as.character(density_data$dataset_short))
-    plot_list <- list()
-
-    for (dataset in datasets) {
-        density_subset <- density_data[density_data$dataset_short == dataset & !is.na(density_data$mcc), ]
-        difference_subset <- difference_data[difference_data$dataset_short == dataset & !is.na(difference_data$difference), ]
-
-        density_ncv <- density_subset[density_subset$method == "NCV", ]
-        density_oob <- density_subset[density_subset$method == "OOB", ]
-
-        p1 <- ggplot2::ggplot() +
-            ggplot2::geom_density(data = density_ncv,
-                mapping = ggplot2::aes(x = mcc, colour = "NCV", fill = "NCV"),
-                alpha = 0.25, linewidth = 0.8) +
-            ggplot2::geom_density(data = density_oob,
-                mapping = ggplot2::aes(x = mcc, colour = "OOB", fill = "OOB"),
-                alpha = 0.25, linewidth = 0.8) +
-            ggplot2::scale_colour_manual(name = "Method",
-                values = c("NCV" = "#2878B5", "OOB" = "#E07A35")) +
-            ggplot2::scale_fill_manual(name = "Method",
-                values = c("NCV" = "#2878B5", "OOB" = "#E07A35")) +
-            ggplot2::labs(title = paste(dataset, "- Training MCC distributions"),
-                x = "Training MCC", y = "Density") +
-            ggplot2::theme_minimal() +
-            ggplot2::theme(plot.title = ggplot2::element_text(size = 9),
-                legend.position = "bottom")
-
-        p2 <- ggplot2::ggplot(difference_subset, ggplot2::aes(x = difference)) +
-            ggplot2::geom_histogram(bins = 30, fill = "steelblue", colour = "white") +
-            ggplot2::geom_vline(xintercept = 0, linetype = "dashed", colour = "red") +
-            ggplot2::labs(title = paste(dataset, "- OOB minus NCV"),
-                x = "MCC difference", y = "Frequency") +
-            ggplot2::theme_minimal() +
-            ggplot2::theme(plot.title = ggplot2::element_text(size = 9))
-
-        plot_list[[length(plot_list) + 1]] <- p1
-        plot_list[[length(plot_list) + 1]] <- p2
-    }
-
-    final_plot <- patchwork::wrap_plots(plot_list, ncol = 2, guides = "collect") +
-        patchwork::plot_annotation(title = "Comparison of NCV and OOB training MCC") &
-        ggplot2::theme(legend.position = "bottom")
-
-    ggplot2::ggsave(
-        filename = file.path(output_dir, "training_mcc_ncv_oob.png"),
-        plot = final_plot,
-        width = 14, height = 5 * length(datasets),
-        dpi = 300, limitsize = FALSE
-    )
-""")
-
 
 # ------- Estimation bias by hyperparameter -------
 
