@@ -1,3 +1,25 @@
+import os
+os.chdir(r"C:\Users\mirko\Desktop\OOB_vs_Nested_Cross_Validation")
+import pandas as pd
+
+input_file = f"results/cluster_results_max_samples/all_metrics.csv"
+config = pd.read_csv(input_file)
+
+input_file2 = f"results/partial_takashi/metrics_takashi2019_diabetesmax_samples.csv"
+new_takashi = pd.read_csv(input_file2)
+
+name_dataset = new_takashi.iloc[0,0]
+
+config.iloc[config.loc[:,"dataset"] == name_dataset,:]
+
+config = config[config["dataset"] != name_dataset]
+
+config = pd.concat([config, new_takashi], ignore_index=True)
+
+config.iloc[config.loc[:,"dataset"] == name_dataset,:]
+
+config.to_csv("results/cluster_results_max_samples/all_metrics_new.csv",index = False)
+
 '''
 # metriche considerando media del valore di ranking e non la media del valore della statistica  
 # 2. Aggregate rankings for each dataset and configuration

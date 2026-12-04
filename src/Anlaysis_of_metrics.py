@@ -9,10 +9,11 @@ from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 
 # select which hyperaparameter 
-hyperparameter = "n_estimators"
+# hyperparameter = "n_estimators"
 # hyperparameter = "max_features"
 # hyperparameter = "max_samples"
 # hyperparameter = "max_depth"
+hyperparameter = "different_combinations"
 
 # read all the csv 
 input_file = f"results/cluster_results_{hyperparameter}/all_metrics.csv"
@@ -147,7 +148,7 @@ r("""
         width = 0.7
     ) +
     geom_errorbar(
-        aes(ymin = mean - std, ymax = mean + std),
+        aes(ymin = pmax(mean - std, 0), ymax = pmin(mean - std, 1)),
         position = position_dodge(width = 0.8),
         width = 0.2,
         linewidth = 0.2
@@ -382,7 +383,7 @@ display(comparison_comput.style.set_table_styles([
 mean_metrics.loc[:,"dataset"]
 
 # Select dataset
-selected_dataset = mean_metrics["dataset"].iloc[2]
+selected_dataset = mean_metrics["dataset"].iloc[5]
 
 # Retrieve dataset metrics
 dataset_metrics = mean_metrics.loc[
@@ -401,7 +402,6 @@ dataset_comparison[["metric", "method"]] = (
     dataset_comparison["metric_method"]
     .str.rsplit("_", n=1, expand=True)
 )
-
 dataset_comparison = dataset_comparison.pivot(
     index="metric",
     columns="method",
