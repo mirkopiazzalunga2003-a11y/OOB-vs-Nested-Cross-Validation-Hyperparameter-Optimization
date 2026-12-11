@@ -442,8 +442,8 @@ multiple_oob_metrics = {}
 n_stime = 50
 
 # nested k fold 
-inner_k = 5 
-outer_k = 5
+inner_k = 10
+outer_k = 10
 
 # top 10 configurations
 top_n = None
