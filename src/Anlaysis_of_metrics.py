@@ -426,3 +426,145 @@ display(dataset_comparison.style.format(
 
 
 
+# ------------------ Test ROPE ----------------------
+# select metrics
+metric = "MCC"
+
+metric_cols = [
+    col for col in all_metrics.columns
+    if col.startswith(metric)]
+
+# select a specific dataset 
+selected_datasets = [all_metrics["dataset"].unique()[1]]
+
+# select all datasets 
+#selected_datasets = None 
+
+if selected_datasets is None: 
+    df_test = all_metrics[["dataset"] + metric_cols].copy()
+else: 
+    df_test = all_metrics.loc[
+        all_metrics["dataset"].isin(selected_datasets),["dataset"]+ metric_cols].copy()
+
+df_test["difference"] = df_test[metric_cols[0]] - df_test[metric_cols[1]]
+
+# ---- bayesian inference ----
+from src.functions.bayesian_inference_functions import (bayes_n_unknown_var,bayes_n_known_var)
+import matplotlib.pyplot as plt
+import numpy as np
+
+# FIRST MODEL
+# absumptions of: 
+# normality of the difference 
+# independence among observations ( weak, they are trained on the same dataset)
+# variance of data known
+results_known_var = bayes_n_known_var(
+    d=df_test["difference"],
+    mu_0=0.0,
+    tau_0_sq=0.2**2)
+
+posterior_mu_known_var = results_known_var["posterior"]
+
+print("Posterior mean:", posterior_mu_known_var.mean())
+print("Posterior standard deviation:", posterior_mu_known_var.std())
+print("95% credible interval:", posterior_mu_known_var.interval(0.95))
+
+# SECOND MODEL
+# absumptions of: 
+# normality of the difference 
+# independence among observations ( weak, they are trained on the same dataset)
+# variance of data UNknown
+results_unknown_var = bayes_n_unknown_var(
+    d=df_test["difference"],
+    mu_0=0.0,
+    kappa_0=1.0,
+    alpha_0=2.0,
+    beta_0=0.01)
+
+posterior_mu_unknown_var = results_unknown_var["posterior_mu"]
+posterior_sigma_sq = results_unknown_var["posterior_sigma_sq"]
+
+print("Posterior mean:", posterior_mu_unknown_var.mean())
+print("Posterior std:", posterior_mu_unknown_var.std())
+print("95% credible interval:",posterior_mu_unknown_var.interval(0.95))
+
+
+# ---- ROPE bands ------
+# Extract NCV estimates
+ncv = df_test[metric_cols[0]].dropna()
+
+# Estimate natural variability
+n = len(df_test)
+ncv_std = ncv.std() / n**(1/2)
+
+# Define ROPE boundaries
+k = 1.0
+# k = 1.96 # to represent a possible CI 
+
+delta = k * ncv_std
+
+rope_lower = -delta
+rope_upper = delta
+
+# ----------- plot ------------------
+
+# Generate values for the posterior density
+posterior = posterior_mu_known_var
+mu_n = results_known_var["mu_n"]
+t_n = results_known_var["tau_n"]
+
+x = np.linspace(
+    mu_n - 4 * t_n,
+    mu_n + 4 * t_n,
+    1000
+)
+
+y = posterior.pdf(x)
+
+# Posterior probability inside ROPE
+
+p_rope = posterior.cdf(rope_upper) - posterior.cdf(rope_lower)
+
+# Plot
+plt.figure(figsize=(10, 5))
+
+plt.plot(x, y, label="Posterior")
+plt.fill_between(x, y, alpha=0.2)
+
+plt.axvline(mu_n, linestyle="--", label="Posterior mean")
+
+plt.axvspan(
+    rope_lower,
+    rope_upper,
+    alpha=0.15,
+    color="green",
+    label="ROPE"
+)
+
+plt.axvline(rope_lower, linestyle=":", color="green")
+plt.axvline(rope_upper, linestyle=":", color="green")
+
+plt.xlabel("Mean difference (NCV - OOB)")
+plt.ylabel("Posterior density")
+plt.title(f"Posterior distribution | P(ROPE) = {p_rope:.3f}")
+
+plt.legend()
+plt.grid(alpha=0.2)
+plt.show()
+
+
+
+# analysis of different values of rho (correlations coefficient among observations)
+from src.functions.bayesian_inference_functions import correlation_sensitivity
+# Analysis
+rho_values = [0.00, 0.05, 0.10, 0.20, 0.30, 0.50, 0.70, 0.90]
+
+sensitivity = correlation_sensitivity(
+    d=df_test["difference"],
+    rho_values=rho_values,
+    mu_0=0.0,
+    tau_0_sq=0.2**2,
+    rope=delta
+)
+
+print(sensitivity.round(4))
