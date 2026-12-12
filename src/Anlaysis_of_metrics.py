@@ -86,8 +86,7 @@ plot_data = mean_metrics[["dataset"] + metric_cols].melt(
 )
 
 plot_data[["metric", "method"]] = plot_data["metric_method"].str.rsplit(
-    "_", n=1, expand=True
-)
+    "_", n=1, expand=True)
 plot_data["method"] = plot_data["method"].str.upper()
 
 # Calculate mean and standard deviation across datasets
@@ -166,7 +165,7 @@ r("""
         expand = expansion(mult = c(0, 0.12))
     ) +
     scale_fill_manual(
-        values = c("NCV" = "#4472C4", "OOB" = "#ED7D31"),
+        values = c("NCV" = "#6b81a7", "OOB" = "#ED7D31"),
         name = "Method"
     ) +
     labs(
@@ -211,7 +210,7 @@ r("""
             fontface = "bold"
         ) +
         scale_fill_manual(
-            values = c("NCV" = "#4472C4", "OOB" = "#ED7D31")
+            values = c("NCV" = "#6b81a7", "OOB" = "#ED7D31")
         ) +
         scale_y_continuous(
             expand = expansion(mult = c(0, 0.15))
@@ -273,7 +272,7 @@ r("""
             Comparison = ifelse(
                 is.na(ratio),
                 "N/A",
-                sprintf("NCV = OOB × %.2f", ratio)
+                sprintf("NCV = OOB × %.2f times", ratio)
             )
         ) |>
         dplyr::select(
@@ -298,16 +297,25 @@ r("""
                 fg_params = list(
                     hjust = 0.5,
                     x = 0.5
+                ),
+                bg_params = list(
+                    fill = "white",
+                    col = "black",
+                    lwd = 0.8
                 )
             ),
             colhead = list(
                 fg_params = list(
                     fontface = "bold"
+                ),
+                bg_params = list(
+                    fill = "grey90",
+                    col = "black",
+                    lwd = 1
                 )
             )
         )
     )
-
 
     # Combine computational plots and table
     computational_row <- (
@@ -429,16 +437,21 @@ display(dataset_comparison.style.format(
 # ------------------ Test ROPE ----------------------
 # select metrics
 metric = "MCC"
+# type of metrics
+# all_metrics.columns
 
 metric_cols = [
     col for col in all_metrics.columns
     if col.startswith(metric)]
 
 # select a specific dataset 
-selected_datasets = [all_metrics["dataset"].unique()[1]]
+# which datasets
+# all_metrics["dataset"].unique()
+
+selected_datasets = [all_metrics["dataset"].unique()[2]]
 
 # select all datasets 
-#selected_datasets = None 
+# selected_datasets = None 
 
 if selected_datasets is None: 
     df_test = all_metrics[["dataset"] + metric_cols].copy()
@@ -446,7 +459,8 @@ else:
     df_test = all_metrics.loc[
         all_metrics["dataset"].isin(selected_datasets),["dataset"]+ metric_cols].copy()
 
-df_test["difference"] = df_test[metric_cols[0]] - df_test[metric_cols[1]]
+df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
+print(df_test["difference"].mean())
 
 # ---- bayesian inference ----
 from src.functions.bayesian_inference_functions import (bayes_n_unknown_var,bayes_n_known_var)
@@ -461,7 +475,7 @@ import numpy as np
 results_known_var = bayes_n_known_var(
     d=df_test["difference"],
     mu_0=0.0,
-    tau_0_sq=0.2**2)
+    tau_0_sq=1**2)
 
 posterior_mu_known_var = results_known_var["posterior"]
 
@@ -488,25 +502,62 @@ print("Posterior mean:", posterior_mu_unknown_var.mean())
 print("Posterior std:", posterior_mu_unknown_var.std())
 print("95% credible interval:",posterior_mu_unknown_var.interval(0.95))
 
+# THIRD MODEL 
+# analysis of different values of rho (correlation coefficient among observations)
+from src.functions.bayesian_inference_functions import correlation_sensitivity
+
+rho_values = [0.00, 0.05, 0.10, 0.20, 0.30, 0.50, 0.70, 0.90]
+delta = 0.01 
+sensitivity = correlation_sensitivity(
+    d=df_test["difference"],
+    rho_values=rho_values,
+    mu_0=0.0,
+    tau_0_sq=1**2,
+    rope= delta
+)
+
+print(sensitivity.round(4))
 
 # ---- ROPE bands ------
-# Extract NCV estimates
-ncv = df_test[metric_cols[0]].dropna()
 
-# Estimate natural variability
-n = len(df_test)
-ncv_std = ncv.std() / n**(1/2)
+# NCV variability threshold 
+# Estimate within-dataset standard error
+if selected_datasets is None or len(selected_datasets) > 1:
+    grouped = df_test.groupby("dataset")[metric_cols[0]]
+    within_var = grouped.var().mean()
+    n = grouped.count().mean()
+else:
+    within_var = df_test[metric_cols[0]].var()
+    n = len(df_test)
 
-# Define ROPE boundaries
+ncv_std = np.sqrt(within_var / n)
+
+# possible costant to multiply
 k = 1.0
 # k = 1.96 # to represent a possible CI 
 
 delta = k * ncv_std
-
 rope_lower = -delta
 rope_upper = delta
 
-# ----------- plot ------------------
+# NCV absolute mean difference across all possible combinations
+# higher values of ROPE, but it has different meaning
+'''
+from itertools import combinations
+values = df_test[metric_cols[0]].dropna().to_numpy()
+differences = [
+    abs(x - y)
+    for x, y in combinations(values, 2)
+]
+delta_mean = np.mean(differences)
+delta_95 = np.quantile(differences, 0.95)
+np.std(differences)
+
+print(delta_mean)
+print(delta_95)
+plt.figure(figsize=(10, 5))
+plt.hist(differences)
+'''
 
 # Generate values for the posterior density
 posterior = posterior_mu_known_var
@@ -532,6 +583,7 @@ plt.plot(x, y, label="Posterior")
 plt.fill_between(x, y, alpha=0.2)
 
 plt.axvline(mu_n, linestyle="--", label="Posterior mean")
+plt.axvline(0, linestyle="--", color="red")
 
 plt.axvspan(
     rope_lower,
@@ -540,31 +592,14 @@ plt.axvspan(
     color="green",
     label="ROPE"
 )
-
 plt.axvline(rope_lower, linestyle=":", color="green")
 plt.axvline(rope_upper, linestyle=":", color="green")
 
-plt.xlabel("Mean difference (NCV - OOB)")
+
+plt.xlabel("Mean difference (OOB - NCV)")
 plt.ylabel("Posterior density")
 plt.title(f"Posterior distribution | P(ROPE) = {p_rope:.3f}")
 
 plt.legend()
 plt.grid(alpha=0.2)
 plt.show()
-
-
-
-# analysis of different values of rho (correlations coefficient among observations)
-from src.functions.bayesian_inference_functions import correlation_sensitivity
-# Analysis
-rho_values = [0.00, 0.05, 0.10, 0.20, 0.30, 0.50, 0.70, 0.90]
-
-sensitivity = correlation_sensitivity(
-    d=df_test["difference"],
-    rho_values=rho_values,
-    mu_0=0.0,
-    tau_0_sq=0.2**2,
-    rope=delta
-)
-
-print(sensitivity.round(4))

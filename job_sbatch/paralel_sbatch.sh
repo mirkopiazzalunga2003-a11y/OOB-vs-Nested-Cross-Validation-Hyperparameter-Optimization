@@ -5,7 +5,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
-#SBATCH --time=16:00:00
+#SBATCH --time=3-00:00:00
 #SBATCH --output=job_logs/out_test_%x_%A_%j.out
 #SBATCH --error=job_logs/out_err_%x_%A_%j.err
 #SBATCH --array=0-9%5   
