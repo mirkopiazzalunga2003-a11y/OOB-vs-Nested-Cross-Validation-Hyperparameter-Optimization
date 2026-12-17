@@ -2,6 +2,9 @@ import os
 os.chdir(r"C:\\Users\\mirko\\Desktop\\OOB_vs_Nested_Cross_Validation")
 
 import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
 from IPython.display import display
 
 from rpy2.robjects import r, pandas2ri, globalenv
@@ -448,10 +451,10 @@ metric_cols = [
 # which datasets
 # all_metrics["dataset"].unique()
 
-selected_datasets = [all_metrics["dataset"].unique()[2]]
+# selected_datasets = [all_metrics["dataset"].unique()[2]]
 
 # select all datasets 
-# selected_datasets = None 
+selected_datasets = None 
 
 if selected_datasets is None: 
     df_test = all_metrics[["dataset"] + metric_cols].copy()
@@ -464,8 +467,7 @@ print(df_test["difference"].mean())
 
 # ---- bayesian inference ----
 from src.functions.bayesian_inference_functions import (bayes_n_unknown_var,bayes_n_known_var)
-import matplotlib.pyplot as plt
-import numpy as np
+
 
 # FIRST MODEL
 # absumptions of: 
@@ -603,3 +605,20 @@ plt.title(f"Posterior distribution | P(ROPE) = {p_rope:.3f}")
 plt.legend()
 plt.grid(alpha=0.2)
 plt.show()
+
+
+
+
+# hierarchical bayesian 
+datasets = df_test["dataset"].unique()
+
+Y = np.stack([
+    df_test.loc[
+        df_test["dataset"] == dataset,
+        "difference"
+    ].to_numpy()
+    for dataset in datasets
+])
+
+print(Y.shape)
+
