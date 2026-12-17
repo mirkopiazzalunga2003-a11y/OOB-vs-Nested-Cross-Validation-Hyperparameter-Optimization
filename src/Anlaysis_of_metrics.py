@@ -544,7 +544,7 @@ rope_upper = delta
 
 # NCV absolute mean difference across all possible combinations
 # higher values of ROPE, but it has different meaning
-'''
+
 from itertools import combinations
 values = df_test[metric_cols[0]].dropna().to_numpy()
 differences = [
@@ -559,7 +559,7 @@ print(delta_mean)
 print(delta_95)
 plt.figure(figsize=(10, 5))
 plt.hist(differences)
-'''
+
 
 # Generate values for the posterior density
 posterior = posterior_mu_known_var
@@ -607,18 +607,4 @@ plt.grid(alpha=0.2)
 plt.show()
 
 
-
-
-# hierarchical bayesian 
-datasets = df_test["dataset"].unique()
-
-Y = np.stack([
-    df_test.loc[
-        df_test["dataset"] == dataset,
-        "difference"
-    ].to_numpy()
-    for dataset in datasets
-])
-
-print(Y.shape)
 
