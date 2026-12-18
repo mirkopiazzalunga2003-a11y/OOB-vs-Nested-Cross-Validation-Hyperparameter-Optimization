@@ -19,12 +19,12 @@ from rpy2.robjects.packages import importr
 hyperparameter = "different_combinations"
 
 # select which k fold 
-kfold = "k2"
+#kfold = "k2"
 kfold = "k5"
-kfold = "k10"
+#kfold = "k10"
 
 # read all the csv 
-input_file = f"results/{kfold}/cluster_results_{hyperparameter}/all_metrics.csv"
+input_file = f"results/{kfold}/cluster_results_{hyperparameter}/all_metrics{kfold}.csv"
 all_metrics = pd.read_csv(input_file)
 
 # output directory 
@@ -141,6 +141,7 @@ with localconverter(pandas2ri.converter):
 
 # combined chart 
 r("""
+    library(ggplot2)
     if (!dir.exists(output_dir)) {
         dir.create(output_dir, recursive = TRUE)
     }
@@ -155,7 +156,7 @@ r("""
         width = 0.7
     ) +
     geom_errorbar(
-        aes(ymin = pmax(mean - std, 0), ymax = pmin(mean - std, 1)),
+        aes(ymin = pmax(mean - std, 0), ymax = pmin(mean + std, 1)),
         position = position_dodge(width = 0.8),
         width = 0.2,
         linewidth = 0.2
@@ -460,19 +461,321 @@ metric_cols = [
 
 # select all datasets 
 selected_datasets = None 
-
-if selected_datasets is None: 
-    df_test = all_metrics[["dataset"] + metric_cols].copy()
-else: 
-    df_test = all_metrics.loc[
-        all_metrics["dataset"].isin(selected_datasets),["dataset"]+ metric_cols].copy()
-
+df_test = all_metrics[["dataset"] + metric_cols].copy()
 df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
-print(df_test["difference"].mean())
+
+# ---- bayesian posterior distribution ---- 
+
+
+# ---- ROPE bands ------
+
+# NCV variability threshold 
+# Estimate within-dataset standard error
+
+within_var = df_test.groupby("dataset")[metric_cols[0]].var().mean()
+n = 50
+ncv_std = np.sqrt(within_var / n)
+
+# possible costant to multiply
+k = 1.0
+delta = k * ncv_std
+
+# as in the literature
+delta = 0.01
+
+rope_lower = -delta
+rope_upper = delta
+
+# Generate values for the posterior density
+# Extract posterior samples
+posterior_samples = idata.posterior["mu"].values.flatten()
+
+# Estimate posterior density
+from scipy.stats import gaussian_kde
+
+posterior = gaussian_kde(posterior_samples)
+
+# Generate values for the posterior density
+x = np.linspace(
+    posterior_samples.min() ,
+    posterior_samples.max() ,
+    1000
+)
+
+y = posterior(x)
+
+# Posterior probability inside ROPE
+p_rope = np.mean(
+    (posterior_samples >= rope_lower) &
+    (posterior_samples <= rope_upper)
+)
+
+# Posterior mean
+mu_mean = posterior_samples.mean()
+
+# Plot
+plt.figure(figsize=(10, 5))
+
+plt.plot(x, y, label="Posterior")
+plt.fill_between(x, y, alpha=0.2)
+
+plt.axvline(mu_mean, linestyle="--", label="Posterior mean")
+plt.axvline(0, linestyle="--", color="red")
+
+plt.axvspan(
+    rope_lower,
+    rope_upper,
+    alpha=0.15,
+    color="green",
+    label="ROPE"
+)
+plt.axvline(rope_lower, linestyle=":", color="green")
+plt.axvline(rope_upper, linestyle=":", color="green")
+
+
+plt.xlabel("Mean difference (OOB - NCV)")
+plt.ylabel("Posterior density")
+plt.title(f"Posterior distribution | P(ROPE) = {p_rope:.3f}")
+
+plt.legend()
+plt.grid(alpha=0.2)
+plt.show()
+
+
+
+# ---- ggplot -----
+plot_posterior = pd.DataFrame({
+    "x": x,
+    "density": y
+})
+
+plot_parameters = pd.DataFrame({
+    "mu_mean": [mu_mean],
+    "rope_lower": [rope_lower],
+    "rope_upper": [rope_upper],
+    "p_rope": [p_rope]
+})
+
+with localconverter(pandas2ri.converter):
+    globalenv["plot_posterior"] = pandas2ri.py2rpy(plot_posterior)
+    globalenv["plot_parameters"] = pandas2ri.py2rpy(plot_parameters)
+r("""
+    library(ggplot2)
+    p_posterior <- ggplot(
+        plot_posterior,
+        aes(x = x, y = density)
+    ) +
+
+        geom_rect(
+            data = plot_parameters,
+            aes(
+                xmin = rope_lower,
+                xmax = rope_upper,
+                ymin = -Inf,
+                ymax = Inf
+            ),
+            inherit.aes = FALSE,
+            fill = "green",
+            alpha = 0.15
+        ) +
+
+        geom_area(
+            fill = "#4472C4",
+            alpha = 0.2
+        ) +
+
+        geom_line(
+            color = "#4472C4",
+            linewidth = 0.9
+        ) +
+
+        geom_vline(
+            data = plot_parameters,
+            aes(xintercept = mu_mean),
+            linetype = "dashed",
+            linewidth = 0.7
+        ) +
+
+        geom_vline(
+            xintercept = 0,
+            color = "red",
+            linetype = "dashed",
+            linewidth = 0.7
+        ) +
+
+        geom_vline(
+            data = plot_parameters,
+            aes(xintercept = rope_lower),
+            color = "darkgreen",
+            linetype = "dotted"
+        ) +
+
+        geom_vline(
+            data = plot_parameters,
+            aes(xintercept = rope_upper),
+            color = "darkgreen",
+            linetype = "dotted"
+        ) +
+
+        labs(
+            title = paste0(
+                "Posterior distribution | P(ROPE) = ",
+                round(plot_parameters$p_rope[1], 3)
+            ),
+            x = "Mean difference (OOB - NCV)",
+            y = "Posterior density"
+        ) +
+
+        theme_minimal() +
+
+        theme(
+            plot.title = element_text(
+                hjust = 0.5,
+                face = "bold"
+            )
+        ) 
+
+    ggsave(
+        filename = file.path(output_dir, "posterior_rope.png"),
+        plot = p_posterior,
+        width = 10,
+        height = 5,
+        dpi = 300
+    )
+""")
+
+
+# Extract posterior samples
+mu_i_samples = idata.posterior["mu_i"].values
+
+# Posterior summaries
+medians = np.median(mu_i_samples, axis=(0, 1))
+lower = np.quantile(mu_i_samples, 0.025, axis=(0, 1))
+upper = np.quantile(mu_i_samples, 0.975, axis=(0, 1))
+
+# Posterior probability of ROPE for each dataset
+p_rope_i = np.mean(
+    (mu_i_samples >= rope_lower) &
+    (mu_i_samples <= rope_upper),
+    axis=(0, 1)
+)
+
+plot_dataset = pd.DataFrame({
+    "dataset": datasets,
+    "median": medians,
+    "lower": lower,
+    "upper": upper,
+    "p_rope": p_rope_i
+})
+
+with localconverter(pandas2ri.converter):
+    globalenv["plot_dataset"] = pandas2ri.py2rpy(plot_dataset)
+
+    globalenv["plot_parameters"] = pandas2ri.py2rpy(
+        pd.DataFrame({
+            "rope_lower": [rope_lower],
+            "rope_upper": [rope_upper]
+        })
+    )
+r("""
+    library(ggplot2)
+    library(patchwork)
+
+    plot_dataset$dataset <- factor(
+        plot_dataset$dataset,
+        levels = rev(plot_dataset$dataset)
+    )
+
+    p_rope <- ggplot(
+        plot_dataset,
+        aes(y = dataset, x = 0.5, label = sprintf("%.3f", p_rope))
+    ) +
+        geom_text(size = 3.5) +
+        scale_x_continuous(
+            limits = c(0, 1),
+            breaks = NULL
+        ) +
+        labs(
+            x = NULL,
+            y = NULL,
+            title = "P(ROPE)"
+        ) +
+        theme_minimal() +
+        theme(
+            plot.title = element_text(
+                hjust = 0.5,
+                face = "bold",
+                size = 10
+            ),
+            axis.text.y = element_blank(),
+            axis.ticks.y = element_blank(),
+            panel.grid = element_blank()
+        )
+
+    p_forest <- ggplot(
+        plot_dataset,
+        aes(x = median, y = dataset)
+    ) +
+        geom_rect(
+            data = plot_parameters,
+            aes(
+                xmin = rope_lower,
+                xmax = rope_upper,
+                ymin = -Inf,
+                ymax = Inf
+            ),
+            inherit.aes = FALSE,
+            fill = "green",
+            alpha = 0.15
+        ) +
+        geom_errorbar(
+            aes(xmin = lower, xmax = upper),
+            orientation = "y",
+            width = 0.2
+        ) +
+        geom_point(size = 2.5) +
+        geom_vline(
+            xintercept = 0,
+            linetype = "dashed",
+            color = "red"
+        ) +
+        geom_vline(
+            xintercept = c(
+                plot_parameters$rope_lower,
+                plot_parameters$rope_upper
+            ),
+            linetype = "dotted",
+            color = "darkgreen"
+        ) +
+        labs(
+            x = expression(mu[i]),
+            y = "Dataset",
+            title = "Posterior means by dataset"
+        ) +
+        theme_minimal() +
+        theme(
+            plot.title = element_text(
+                hjust = 0.5,
+                face = "bold"
+            )
+        )
+
+    p_final <- p_forest + p_rope +
+        plot_layout(widths = c(4, 1))
+
+    ggsave(
+        filename = file.path(output_dir, "posterior_rope_by_dataset.png"),
+        plot = p_final,
+        width = 11,
+        height = 6,
+        dpi = 300
+    )
+""")
+
 
 # ---- bayesian inference ----
+'''
 from src.functions.bayesian_inference_functions import (bayes_n_unknown_var,bayes_n_known_var)
-
 
 # FIRST MODEL
 # absumptions of: 
@@ -525,55 +828,16 @@ sensitivity = correlation_sensitivity(
 
 print(sensitivity.round(4))
 
-# ---- ROPE bands ------
-
-# NCV variability threshold 
-# Estimate within-dataset standard error
-if selected_datasets is None or len(selected_datasets) > 1:
-    grouped = df_test.groupby("dataset")[metric_cols[0]]
-    within_var = grouped.var().mean()
-    n = grouped.count().mean()
-else:
-    within_var = df_test[metric_cols[0]].var()
-    n = len(df_test)
-
-ncv_std = np.sqrt(within_var / n)
-
-# possible costant to multiply
-k = 1.0
-# k = 1.96 # to represent a possible CI 
-
-delta = k * ncv_std
-rope_lower = -delta
-rope_upper = delta
-
-# NCV absolute mean difference across all possible combinations
-# higher values of ROPE, but it has different meaning
-
-from itertools import combinations
-values = df_test[metric_cols[0]].dropna().to_numpy()
-differences = [
-    abs(x - y)
-    for x, y in combinations(values, 2)
-]
-delta_mean = np.mean(differences)
-delta_95 = np.quantile(differences, 0.95)
-np.std(differences)
-
-print(delta_mean)
-print(delta_95)
-plt.figure(figsize=(10, 5))
-plt.hist(differences)
-
+# test 
 
 # Generate values for the posterior density
 posterior = posterior_mu_known_var
-mu_n = results_known_var["mu_n"]
+mu_mean = results_known_var["mu_n"]
 t_n = results_known_var["tau_n"]
 
 x = np.linspace(
-    mu_n - 4 * t_n,
-    mu_n + 4 * t_n,
+    mu_mean - 4 * t_n,
+    mu_mean + 4 * t_n,
     1000
 )
 
@@ -582,34 +846,4 @@ y = posterior.pdf(x)
 # Posterior probability inside ROPE
 
 p_rope = posterior.cdf(rope_upper) - posterior.cdf(rope_lower)
-
-# Plot
-plt.figure(figsize=(10, 5))
-
-plt.plot(x, y, label="Posterior")
-plt.fill_between(x, y, alpha=0.2)
-
-plt.axvline(mu_n, linestyle="--", label="Posterior mean")
-plt.axvline(0, linestyle="--", color="red")
-
-plt.axvspan(
-    rope_lower,
-    rope_upper,
-    alpha=0.15,
-    color="green",
-    label="ROPE"
-)
-plt.axvline(rope_lower, linestyle=":", color="green")
-plt.axvline(rope_upper, linestyle=":", color="green")
-
-
-plt.xlabel("Mean difference (OOB - NCV)")
-plt.ylabel("Posterior density")
-plt.title(f"Posterior distribution | P(ROPE) = {p_rope:.3f}")
-
-plt.legend()
-plt.grid(alpha=0.2)
-plt.show()
-
-
-
+'''

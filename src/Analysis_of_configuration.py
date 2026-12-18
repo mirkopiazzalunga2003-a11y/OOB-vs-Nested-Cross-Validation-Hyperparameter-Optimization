@@ -14,9 +14,10 @@ from rpy2.robjects.packages import importr
 
 
 # features
+'''
 hyperparameter = "max_features"
 parameter_order = ["log2", "sqrt", "0.1", "0.2", "0.3", "0.5", "0.7", "1.0"]
-
+'''
 
 '''
 # max samples
@@ -35,14 +36,20 @@ parameter_order = [2, 3, 4, 5, 7, 10, 15, 20, 30,  None]
 hyperparameter = "n_estimators"
 parameter_order = [50,100,200,300,400,500,750,1000,1500]
 '''
+
+# different combinations
+hyperparameter = "different_combinations"
+parameter_order = None
+
 # select which k fold 
 kfold = "k2"
-kfold = "k5"
-kfold = "k10"
+#kfold = "k5"
+#kfold = "k10"
 
 # read results 
-input_file = f"results/{kfold}/cluster_results_{hyperparameter}/all_configurations.csv"
+input_file = f"results/{kfold}/cluster_results_{hyperparameter}/all_configurations{kfold}.csv"
 all_config = pd.read_csv(input_file)
+
 
 # replace Nan with None 
 all_config = all_config.replace({np.nan: None})
@@ -160,6 +167,7 @@ patchwork = importr("patchwork")
 
 # r plot
 r("""
+    library(ggplot2)
     plot_data$dataset_plot <- factor(plot_data$dataset_plot,
         levels = c("Overall", " ", dataset_order$dataset_short))
 
@@ -167,29 +175,29 @@ r("""
         levels = c("spearman_rho", "kendall_tau"),
         labels = c("Spearman rho", "Kendall tau"))
 
-    p <- ggplot2::ggplot(plot_data, ggplot2::aes(x = dataset_plot, y = value)) +
-        ggplot2::geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
-        ggplot2::geom_boxplot(outlier.shape = NA, fill = "#4472C4", alpha = 0.6, width = 0.6) +
-        ggplot2::geom_jitter(
+    p <- ggplot(plot_data, aes(x = dataset_plot, y = value)) +
+        geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+        geom_boxplot(outlier.shape = NA, fill = "#4472C4", alpha = 0.6, width = 0.6) +
+        geom_jitter(
             data = plot_data[plot_data$dataset_plot != "Overall", ],
             width = 0.15, height = 0, alpha = 0.15, size = 0.6
         ) +
-        ggplot2::facet_grid(metric ~ .) +
-        ggplot2::scale_x_discrete(drop = FALSE) +
-        ggplot2::scale_y_continuous(breaks = seq(-1, 1, by = 0.25)) +
-        ggplot2::coord_cartesian(ylim = c(-1, 1)) +
-        ggplot2::labs(
+        facet_grid(metric ~ .) +
+        scale_x_discrete(drop = FALSE) +
+        scale_y_continuous(breaks = seq(-1, 1, by = 0.25)) +
+        coord_cartesian(ylim = c(-1, 1)) +
+        labs(
             title = "Agreement between OOB and NCV rankings",
             x = "Dataset", y = "Rank correlation"
         ) +
-        ggplot2::theme_minimal() +
-        ggplot2::theme(
-            plot.title = ggplot2::element_text(hjust = 0.5, face = "bold"),
-            axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, size = 9),
-            strip.text.y = ggplot2::element_text(face = "bold")
+        theme_minimal() +
+        theme(
+            plot.title = element_text(hjust = 0.5, face = "bold"),
+            axis.text.x = element_text(angle = 45, hjust = 1, size = 9),
+            strip.text.y = element_text(face = "bold")
         )
 
-    ggplot2::ggsave(
+    ggsave(
         filename = file.path(output_dir, "ranking_agreement.png"),
         plot = p,
         width = 12, height = 8, dpi = 300
@@ -198,58 +206,60 @@ r("""
 
 # ------- Estimation bias by hyperparameter -------
 
-# calculate the bias as ncv - oob
-bias_df = df.copy()
-bias_df["bias"] = bias_df[ncv_col] - bias_df[oob_col]
+if parameter_order is not None and len(parameter_order) > 0:
+    # calculate the bias as ncv - oob
+    bias_df = df.copy()
+    bias_df["bias"] = bias_df[ncv_col] - bias_df[oob_col]
 
-# statistics grouped by datasets, configuration
-bias_summary = (
-    bias_df.groupby(["dataset_short", parameter_ncv_col], dropna=False)["bias"]
-    .agg(["mean", "std", "count"])
-    .reset_index()
-)
-
-# str values for the parameters
-bias_summary["parameter_value"] = bias_summary[parameter_ncv_col].astype(str)
-
-# use only unique values and convert this pd Series into a list
-parameter_order_used = bias_summary["parameter_value"].drop_duplicates().tolist()
-
-# add df into r environemnt
-with localconverter(pandas2ri.converter):
-    globalenv["bias_summary"] = pandas2ri.py2rpy(bias_summary)
-    globalenv["parameter_order"] = pandas2ri.py2rpy(
-        pd.DataFrame({"parameter_value": parameter_order_used})
+    # statistics grouped by datasets, configuration
+    bias_summary = (
+        bias_df.groupby(["dataset_short", parameter_ncv_col], dropna=False)["bias"]
+        .agg(["mean", "std", "count"])
+        .reset_index()
     )
 
-# r plot
-r("""
-    bias_summary$parameter_value <- factor(
-        bias_summary$parameter_value,
-        levels = parameter_order$parameter_value,
-        ordered = TRUE
-    )
+    # str values for the parameters
+    bias_summary["parameter_value"] = bias_summary[parameter_ncv_col].astype(str)
 
-    p_bias <- ggplot2::ggplot(bias_summary,
-        ggplot2::aes(x = parameter_value, y = mean,
-                     colour = dataset_short, group = dataset_short)) +
-        ggplot2::geom_line(linewidth = 0.8) +
-        ggplot2::geom_point(size = 2) +
-        ggplot2::geom_hline(yintercept = 0, linetype = "dashed", colour = "black") +
-        ggplot2::labs(
-            title = paste("Mean training MCC bias by", "HYPERPARAMETER"),
-            x = "HYPERPARAMETER",
-            y = "Mean bias (NCV - OOB)",
-            colour = "Dataset"
-        ) +
-        ggplot2::theme_minimal()
+    # use only unique values and convert this pd Series into a list
+    parameter_order_used = bias_summary["parameter_value"].drop_duplicates().tolist()
 
-    ggplot2::ggsave(
-        filename = file.path(output_dir, "mean_bias_by_dataset.png"),
-        plot = p_bias,
-        width = 11, height = 6, dpi = 300
-    )
-""")
+    # add df into r environemnt
+    with localconverter(pandas2ri.converter):
+        globalenv["bias_summary"] = pandas2ri.py2rpy(bias_summary)
+        globalenv["parameter_order"] = pandas2ri.py2rpy(
+            pd.DataFrame({"parameter_value": parameter_order_used})
+        )
+
+    # r plot
+    r("""
+        library(ggplot2)
+        bias_summary$parameter_value <- factor(
+            bias_summary$parameter_value,
+            levels = parameter_order$parameter_value,
+            ordered = TRUE
+        )
+
+        p_bias <- ggplot(bias_summary,
+            aes(x = parameter_value, y = mean,
+                        colour = dataset_short, group = dataset_short)) +
+            geom_line(linewidth = 0.8) +
+            geom_point(size = 2) +
+            geom_hline(yintercept = 0, linetype = "dashed", colour = "black") +
+            labs(
+                title = paste("Mean training MCC bias by", "HYPERPARAMETER"),
+                x = "HYPERPARAMETER",
+                y = "Mean bias (NCV - OOB)",
+                colour = "Dataset"
+            ) +
+            theme_minimal()
+
+        ggsave(
+            filename = file.path(output_dir, "mean_bias_by_dataset.png"),
+            plot = p_bias,
+            width = 11, height = 6, dpi = 300
+        )
+    """)
 
 # ------- Selection regret -------
 # group based on dataset,experiment,fold
@@ -304,45 +314,46 @@ with localconverter(pandas2ri.converter):
 # Selection regret boxplot
 
 r("""
+    library(ggplot2)
     plot_regret$dataset_plot <- factor(
         plot_regret$dataset_plot,
         levels = c("Overall", " ", dataset_order$dataset_short)
     )
 
-    p_regret <- ggplot2::ggplot(
+    p_regret <- ggplot(
         plot_regret,
-        ggplot2::aes(x = dataset_plot, y = selection_regret)
+        aes(x = dataset_plot, y = selection_regret)
     ) +
-        ggplot2::geom_boxplot(
+        geom_boxplot(
             outlier.shape = NA,
             fill = "#4472C4",
             alpha = 0.6,
             width = 0.6
         ) +
-        ggplot2::geom_jitter(
+        geom_jitter(
             data = plot_regret[plot_regret$dataset_plot != "Overall", ],
             width = 0.15,
             height = 0,
             alpha = 0.15,
             size = 0.6
         ) +
-        ggplot2::scale_x_discrete(drop = FALSE) +
-        ggplot2::scale_y_continuous(
+        scale_x_discrete(drop = FALSE) +
+        scale_y_continuous(
             breaks = scales::pretty_breaks(n = 8)
         ) +
-        ggplot2::coord_cartesian(ylim = c(0, NA)) +
-        ggplot2::labs(
+        coord_cartesian(ylim = c(0, NA)) +
+        labs(
             title = "Selection regret across datasets",
             x = "Dataset",
             y = "Selection regret (MCC)"
         ) +
-        ggplot2::theme_minimal() +
-        ggplot2::theme(
-            plot.title = ggplot2::element_text(hjust = 0.5, face = "bold"),
-            axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, size = 9)
+        theme_minimal() +
+        theme(
+            plot.title = element_text(hjust = 0.5, face = "bold"),
+            axis.text.x = element_text(angle = 45, hjust = 1, size = 9)
         )
 
-    ggplot2::ggsave(
+    ggsave(
         filename = file.path(output_dir, "selection_regret.png"),
         plot = p_regret,
         width = 12,
@@ -351,29 +362,28 @@ r("""
     )
 """)
 
-
-
 # ------- Top-1 agreement -------
-# how much time I have the same configuration?
-selection_df = best_oob[
-    group_columns + ["configuration_oob", parameter_oob_col]
-].merge(
-    best_ncv[group_columns + ["configuration_ncv", parameter_ncv_col]],
-    on=group_columns,
-    suffixes=("_oob", "_ncv")
-)
+# how many times the same configuration has been chosen?
+if parameter_order is not None and len(parameter_order) > 0:
+    selection_df = best_oob[
+        group_columns + ["configuration_oob", parameter_oob_col]
+    ].merge(
+        best_ncv[group_columns + ["configuration_ncv", parameter_ncv_col]],
+        on=group_columns,
+        suffixes=("_oob", "_ncv")
+    )
 
-selection_df["top1_agreement"] = (
-    selection_df["configuration_oob"] == selection_df["configuration_ncv"]
-)
+    selection_df["top1_agreement"] = (
+        selection_df["configuration_oob"] == selection_df["configuration_ncv"]
+    )
 
-agreement_summary = (
-    selection_df.groupby("dataset_short")["top1_agreement"]
-    .agg(["mean", "sum", "count"])
-    .reset_index()
-)
+    agreement_summary = (
+        selection_df.groupby("dataset_short")["top1_agreement"]
+        .agg(["mean", "sum", "count"])
+        .reset_index()
+    )
 
-print("\nTOP-1 AGREEMENT")
-print(agreement_summary)
+    print("\nTOP-1 AGREEMENT")
+    print(agreement_summary)
 
 # it might be usefull understand the stability of the configurations 
