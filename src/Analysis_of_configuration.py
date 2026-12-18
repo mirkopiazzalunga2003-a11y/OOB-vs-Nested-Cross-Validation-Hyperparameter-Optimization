@@ -35,16 +35,20 @@ parameter_order = [2, 3, 4, 5, 7, 10, 15, 20, 30,  None]
 hyperparameter = "n_estimators"
 parameter_order = [50,100,200,300,400,500,750,1000,1500]
 '''
+# select which k fold 
+kfold = "k2"
+kfold = "k5"
+kfold = "k10"
 
 # read results 
-input_file = f"results/cluster_results_{hyperparameter}/all_configurations.csv"
+input_file = f"results/{kfold}/cluster_results_{hyperparameter}/all_configurations.csv"
 all_config = pd.read_csv(input_file)
 
 # replace Nan with None 
 all_config = all_config.replace({np.nan: None})
 
 # output for charts
-output_dir = f"charts/{hyperparameter}"
+output_dir = f"charts/{kfold}/{hyperparameter}"
 os.makedirs(output_dir, exist_ok=True)
 globalenv["output_dir"] = output_dir
 

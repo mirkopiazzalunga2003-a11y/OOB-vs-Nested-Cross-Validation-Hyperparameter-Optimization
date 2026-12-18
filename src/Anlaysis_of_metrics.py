@@ -18,12 +18,17 @@ from rpy2.robjects.packages import importr
 # hyperparameter = "max_depth"
 hyperparameter = "different_combinations"
 
+# select which k fold 
+kfold = "k2"
+kfold = "k5"
+kfold = "k10"
+
 # read all the csv 
-input_file = f"results/cluster_results_{hyperparameter}/all_metrics.csv"
+input_file = f"results/{kfold}/cluster_results_{hyperparameter}/all_metrics.csv"
 all_metrics = pd.read_csv(input_file)
 
 # output directory 
-output_dir = f"charts/{hyperparameter}"
+output_dir = f"charts/{kfold}/{hyperparameter}"
 os.makedirs(output_dir, exist_ok=True)
 globalenv["output_dir"] = output_dir
 

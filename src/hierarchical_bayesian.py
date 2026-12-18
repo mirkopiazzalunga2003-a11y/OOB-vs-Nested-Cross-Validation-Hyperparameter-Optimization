@@ -20,14 +20,14 @@ print("Data shape:", Y.shape)
 # Set prior hyperparameters (provisional values)
 sigma_d = 0.05
 
-alpha_tau = 1.0
-beta_tau = 0.001
+alpha_tau = 2
+beta_tau = 0.002
 
-alpha_sigma = 1.0
-beta_sigma = 0.001
+alpha_sigma = 3
+beta_sigma = 0.01
 
-a_rho = 2.0
-b_rho = 2.0
+a_rho = 1.0
+b_rho = 4.0
 
 # Define the hierarchical Bayesian model
 with pm.Model() as model:
@@ -71,11 +71,16 @@ with pm.Model() as model:
     )
 
     # Transform a Beta variable to the valid correlation interval
+    '''
     u = pm.Beta("u", alpha=a_rho, beta=b_rho)
 
     rho = pm.Deterministic(
         "rho",
         -1 / (m - 1) + (m / (m - 1)) * u
+    )
+    '''
+    rho = pm.Beta(
+        "rho", alpha=a_rho, beta=b_rho
     )
 
     # Build the equicorrelation matrix
@@ -89,8 +94,25 @@ with pm.Model() as model:
         "y_obs",
         mu=mu_i[:, None] * pt.ones((1, m)),
         cov=Sigma,
-        observed=Y
-    )
+        observed=Y)
+
+    # sample from posterior
+    idata = pm.sample(
+        # number of samples for each chain
+        draws=2000,
+        # number of samples to tune the posterior before sampling from it
+        tune=2000,
+        # number of chain 
+        chains=4,
+        # number of cpus
+        cores=4,
+        # acceptance rate to define the dimension path 
+        target_accept=0.90,
+        # return the output for as arivz
+        return_inferencedata=True, 
+
+        random_seed=123,
+        )
 
 
 
