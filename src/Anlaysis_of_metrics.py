@@ -464,7 +464,7 @@ selected_datasets = None
 df_test = all_metrics[["dataset"] + metric_cols].copy()
 df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
 
-# ---- bayesian posterior distribution ---- 
+
 
 
 # ---- ROPE bands ------
@@ -473,20 +473,27 @@ df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
 # Estimate within-dataset standard error
 
 within_var = df_test.groupby("dataset")[metric_cols[0]].var().mean()
-n = 50
-ncv_std = np.sqrt(within_var / n)
+ncv_std = np.sqrt(within_var / 50)
 
 # possible costant to multiply
 k = 1.0
 delta = k * ncv_std
 
 # as in the literature
-delta = 0.01
+#delta = 0.01
 
 rope_lower = -delta
 rope_upper = delta
 
 # Generate values for the posterior density
+
+# ---- bayesian posterior distribution ---- 
+import pickle
+# open data
+with open(f"results/bayesian_inference/{metric}_hierarchical_model.pkl", "rb") as f:
+    idata = pickle.load(f)
+
+
 # Extract posterior samples
 posterior_samples = idata.posterior["mu"].values.flatten()
 
@@ -659,7 +666,7 @@ p_rope_i = np.mean(
     (mu_i_samples <= rope_upper),
     axis=(0, 1)
 )
-
+datasets = df_test["dataset"].unique()
 plot_dataset = pd.DataFrame({
     "dataset": datasets,
     "median": medians,

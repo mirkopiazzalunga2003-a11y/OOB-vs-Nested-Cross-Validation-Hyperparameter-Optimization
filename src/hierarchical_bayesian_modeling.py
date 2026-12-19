@@ -11,6 +11,9 @@ import pickle
 
 # hierarchical bayesian - demo 
 
+# analysis of metrics 
+metric = "MCC"
+
 # Prepare the data: one row per dataset and 50 repetitions per row
 datasets = df_test["dataset"].unique()
 
@@ -135,11 +138,11 @@ with pm.Model() as model:
         )
 
 # save hierarchical bayesian fit data
-with open("results/bayesian_inference/hierarchical_model.pkl", "wb") as f:
+with open(f"results/bayesian_inference/{metric}_hierarchical_model.pkl", "wb") as f:
     pickle.dump(idata, f)
 
 # open data
-with open("hierarchical_model.pkl", "rb") as f:
+with open(f"results/bayesian_inference/{metric}_hierarchical_model.pkl", "rb") as f:
     idata = pickle.load(f)
 
 
