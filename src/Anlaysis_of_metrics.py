@@ -11,14 +11,14 @@ from rpy2.robjects import r, pandas2ri, globalenv
 from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 
-# select which hyperaparameter 
+# ---- select which hyperaparameter ----
 # hyperparameter = "n_estimators"
 # hyperparameter = "max_features"
 # hyperparameter = "max_samples"
 # hyperparameter = "max_depth"
 hyperparameter = "different_combinations"
 
-# select which k fold 
+# ---- select which k fold ---- 
 #kfold = "k2"
 kfold = "k5"
 #kfold = "k10"
@@ -110,17 +110,15 @@ with localconverter(pandas2ri.converter):
     globalenv["summary_data"] = pandas2ri.py2rpy(summary_data)
 
 # Load R plotting library
-ggplot2 = importr("ggplot2")
-patchwork = importr("patchwork")
+#ggplot2 = importr("ggplot2")
+#patchwork = importr("patchwork")
 
 # plot for comutational metrics 
 
 summary_computational = []
 
 for metric in computational_metrics:
-
     for method in ["ncv", "oob"]:
-
         col = f"{metric}_{method}"
 
         summary = mean_metrics[col].agg(["mean", "std"])
@@ -142,6 +140,7 @@ with localconverter(pandas2ri.converter):
 # combined chart 
 r("""
     library(ggplot2)
+    library(pathwork)
     if (!dir.exists(output_dir)) {
         dir.create(output_dir, recursive = TRUE)
     }
@@ -355,7 +354,7 @@ r("""
         dpi = 300
     )
 """)
-# -------------- display  the dataframes ----------------
+# -------------- display dataframes values ----------------
 
 # Reshape metrics dataframe
 comparison = summary_data.pivot(
@@ -380,9 +379,7 @@ display(
         "{:+.5f}",
         subset=["Abs diff", "Rel diff %"]
     ).set_table_styles([
-        {"selector": "th, td", "props": [("border", "1px solid black")]}
-    ])
-)
+        {"selector": "th, td", "props": [("border", "1px solid black")]}]))
 
 # Reshape comput dataframe
 comparison_comput = summary_computational.pivot(
@@ -392,15 +389,14 @@ comparison_comput = summary_computational.pivot(
 )
 
 display(comparison_comput.style.set_table_styles([
-        {"selector": "th, td", "props": [("border", "1px solid black")]}
-    ]))
+        {"selector": "th, td", "props": [("border", "1px solid black")]}]))
 
 # -------------- analysis of a single dataset -------------------
 # which dataset ? 
-mean_metrics.loc[:,"dataset"]
+datasets = mean_metrics.loc[:,"dataset"]
 
 # Select dataset
-selected_dataset = mean_metrics["dataset"].iloc[5]
+selected_dataset = datasets.iloc[5]
 
 # Retrieve dataset metrics
 dataset_metrics = mean_metrics.loc[
@@ -442,30 +438,144 @@ display(dataset_comparison.style.format(
     ]))
 
 
-
 # ------------------ Test ROPE ----------------------
-# select metrics
-metric = "MCC"
-# type of metrics
-# all_metrics.columns
+from src.functions.hierarchical_bayesian_modeling import fit_hierarchical_model
+import arviz as az
+from scipy.stats import gaussian_kde
+import pickle
 
+# select metric
+metric = "MCC"
+k_fold = int(kfold[1:])
 metric_cols = [
     col for col in all_metrics.columns
     if col.startswith(metric)]
 
-# select a specific dataset 
-# which datasets
-# all_metrics["dataset"].unique()
-
-# selected_datasets = [all_metrics["dataset"].unique()[2]]
-
-# select all datasets 
-selected_datasets = None 
 df_test = all_metrics[["dataset"] + metric_cols].copy()
 df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
 
 
+# ---- bayesian posterior distribution ---- 
 
+idata = fit_hierarchical_model(
+    df_test=df_test,
+    k_fold=k_fold,
+    metric=metric,
+    name="baseline"
+)
+
+# ---- read posterior models already done ---- 
+name = "  "
+with open(f"results/bayesian_inference/{metric}_{k_fold}hierarchical_model_{name}.pkl", "rb") as f:
+    idata = pickle.load(f)
+
+# ----- bayesian diagnosis ----
+
+# Summarize posterior estimates 
+summary_est = az.summary(
+        idata,
+        var_names=["mu", "tau", "mu_i", "sigma2_i","rho_i"],
+        ci_prob=0.95, 
+        round_to=4)
+print(summary_est)
+
+# diagnostic to check the convergence 
+summary = az.summary(
+    idata,
+    var_names=["mu", "mu_i", "tau", "sigma_i","rho_i"],
+    kind="diagnostics"
+)
+
+# R_hat better closer to 1, worse going upper 1.01
+# ess bulk, number of independent samples in the center of the distribution 
+# ess tail, number of independent samples in the tails
+print("Convergence diagnostics:")
+print(summary[["ess_bulk", "ess_tail", "r_hat"]])
+
+# Inspect the sampling traces
+# also plot pairs adding two variables 
+az.plot_trace(
+    idata,
+    var_names=["mu"]
+)
+plt.tight_layout()
+plt.show()
+
+
+az.plot_pair(
+    idata,
+    var_names=["mu", "tau2"]
+)
+# ------------posterior predictive check ------------------------
+
+# Compare observed and replicated data
+az.plot_ppc_dist(
+    idata,
+    var_names=["y_obs"],
+    num_samples=100
+)
+
+plt.tight_layout()
+plt.show()
+# ------------ HDI ---------------------  
+datasets = df_test["dataset"].unique()
+
+# Posterior predictive samples
+pp_samples = idata.posterior_predictive["y_obs"]
+
+# Observed data
+y_observed = idata.observed_data["y_obs"].values
+
+# HDI probability levels
+hdi_levels = [0.50, 0.80, 0.90, 0.95, 0.99]
+
+results = []
+for level in hdi_levels:
+
+    # Calculate pointwise HDI
+    hdi = az.hdi(pp_samples, prob=level)
+
+    lower = hdi.isel(ci_bound=0).values
+    upper = hdi.isel(ci_bound=1).values
+
+    # Check coverage for each observation
+    inside = ((y_observed >= lower) &(y_observed <= upper))
+
+    # Calculate coverage for each dataset
+    coverage_dataset = inside.mean(axis=1)
+
+    for i, dataset in enumerate(datasets):
+        results.append({
+            "dataset": dataset,
+            "HDI": level,
+            "coverage": coverage_dataset[i]
+        })
+    # Calculate overall coverage
+    results.append({
+        "dataset": "Overall",
+        "HDI": level,
+        "coverage": inside.mean()
+    })
+
+df_coverage = pd.DataFrame(results)
+
+# Convert to wide format
+df_coverage = df_coverage.pivot(
+    index="dataset",
+    columns="HDI",
+    values="coverage"
+)
+
+# Put Overall at the bottom
+df_coverage = df_coverage.reindex(["Overall"] + 
+     [d for d in datasets if d in df_coverage.index] 
+)
+
+# Format as percentages
+df_coverage = df_coverage.map(lambda x: f"{x:.2%}")
+
+# these values do not count the possible dependence of observations
+print(df_coverage)
 
 # ---- ROPE bands ------
 
@@ -473,7 +583,8 @@ df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
 # Estimate within-dataset standard error
 
 within_var = df_test.groupby("dataset")[metric_cols[0]].var().mean()
-ncv_std = np.sqrt(within_var / 50)
+number_of_experiments = 50 
+ncv_std = np.sqrt(within_var / number_of_experiments)
 
 # possible costant to multiply
 k = 1.0
@@ -485,21 +596,12 @@ delta = k * ncv_std
 rope_lower = -delta
 rope_upper = delta
 
-# Generate values for the posterior density
-
-# ---- bayesian posterior distribution ---- 
-import pickle
-# open data
-with open(f"results/bayesian_inference/{metric}_hierarchical_model.pkl", "rb") as f:
-    idata = pickle.load(f)
-
+# ---- Generate values for the posterior density ------------
 
 # Extract posterior samples
 posterior_samples = idata.posterior["mu"].values.flatten()
 
 # Estimate posterior density
-from scipy.stats import gaussian_kde
-
 posterior = gaussian_kde(posterior_samples)
 
 # Generate values for the posterior density
@@ -510,7 +612,6 @@ x = np.linspace(
 )
 
 y = posterior(x)
-
 # Posterior probability inside ROPE
 p_rope = np.mean(
     (posterior_samples >= rope_lower) &
@@ -656,7 +757,7 @@ r("""
 mu_i_samples = idata.posterior["mu_i"].values
 
 # Posterior summaries
-medians = np.median(mu_i_samples, axis=(0, 1))
+mean = np.mean(mu_i_samples, axis=(0, 1))
 lower = np.quantile(mu_i_samples, 0.025, axis=(0, 1))
 upper = np.quantile(mu_i_samples, 0.975, axis=(0, 1))
 
@@ -669,7 +770,7 @@ p_rope_i = np.mean(
 datasets = df_test["dataset"].unique()
 plot_dataset = pd.DataFrame({
     "dataset": datasets,
-    "median": medians,
+    "mean": mean,
     "lower": lower,
     "upper": upper,
     "p_rope": p_rope_i
@@ -721,7 +822,7 @@ r("""
 
     p_forest <- ggplot(
         plot_dataset,
-        aes(x = median, y = dataset)
+        aes(x = mean, y = dataset)
     ) +
         geom_rect(
             data = plot_parameters,
@@ -755,7 +856,7 @@ r("""
             color = "darkgreen"
         ) +
         labs(
-            x = expression(mu[i]),
+            x = "Mean difference (OOB - NCV)",
             y = "Dataset",
             title = "Posterior means by dataset"
         ) +
@@ -779,78 +880,3 @@ r("""
     )
 """)
 
-
-# ---- bayesian inference ----
-'''
-from src.functions.bayesian_inference_functions import (bayes_n_unknown_var,bayes_n_known_var)
-
-# FIRST MODEL
-# absumptions of: 
-# normality of the difference 
-# independence among observations ( weak, they are trained on the same dataset)
-# variance of data known
-results_known_var = bayes_n_known_var(
-    d=df_test["difference"],
-    mu_0=0.0,
-    tau_0_sq=1**2)
-
-posterior_mu_known_var = results_known_var["posterior"]
-
-print("Posterior mean:", posterior_mu_known_var.mean())
-print("Posterior standard deviation:", posterior_mu_known_var.std())
-print("95% credible interval:", posterior_mu_known_var.interval(0.95))
-
-# SECOND MODEL
-# absumptions of: 
-# normality of the difference 
-# independence among observations ( weak, they are trained on the same dataset)
-# variance of data UNknown
-results_unknown_var = bayes_n_unknown_var(
-    d=df_test["difference"],
-    mu_0=0.0,
-    kappa_0=1.0,
-    alpha_0=2.0,
-    beta_0=0.01)
-
-posterior_mu_unknown_var = results_unknown_var["posterior_mu"]
-posterior_sigma_sq = results_unknown_var["posterior_sigma_sq"]
-
-print("Posterior mean:", posterior_mu_unknown_var.mean())
-print("Posterior std:", posterior_mu_unknown_var.std())
-print("95% credible interval:",posterior_mu_unknown_var.interval(0.95))
-
-# THIRD MODEL 
-# analysis of different values of rho (correlation coefficient among observations)
-from src.functions.bayesian_inference_functions import correlation_sensitivity
-
-rho_values = [0.00, 0.05, 0.10, 0.20, 0.30, 0.50, 0.70, 0.90]
-delta = 0.01 
-sensitivity = correlation_sensitivity(
-    d=df_test["difference"],
-    rho_values=rho_values,
-    mu_0=0.0,
-    tau_0_sq=1**2,
-    rope= delta
-)
-
-print(sensitivity.round(4))
-
-# test 
-
-# Generate values for the posterior density
-posterior = posterior_mu_known_var
-mu_mean = results_known_var["mu_n"]
-t_n = results_known_var["tau_n"]
-
-x = np.linspace(
-    mu_mean - 4 * t_n,
-    mu_mean + 4 * t_n,
-    1000
-)
-
-y = posterior.pdf(x)
-
-# Posterior probability inside ROPE
-
-p_rope = posterior.cdf(rope_upper) - posterior.cdf(rope_lower)
-'''

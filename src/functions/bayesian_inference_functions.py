@@ -3,7 +3,9 @@ import pandas as pd
 from scipy.stats import t, invgamma, norm
 import matplotlib.pyplot as plt
 
-# ! there are no conditions to verify correct input values
+# others bayesian models with different absuptions
+# in the comments there are the code to lunch in src/Analysis_of_metrics.py
+# using the df_test optaining different posterior probabilities
 
 def bayes_n_unknown_var(
     d,
@@ -56,6 +58,22 @@ def bayes_n_unknown_var(
         "posterior_sigma_sq": posterior_sigma_sq
     }
 
+'''
+# absumptions of: 
+# normality of the difference 
+# independence among observations ( weak, they are trained on the same dataset)
+# variance of data known
+results_known_var = bayes_n_known_var(
+    d=df_test["difference"],
+    mu_0=0.0,
+    tau_0_sq=1)
+
+posterior_mu_known_var = results_known_var["posterior"]
+
+print("Posterior mean:", posterior_mu_known_var.mean())
+print("Posterior standard deviation:", posterior_mu_known_var.std())
+print("95% credible interval:", posterior_mu_known_var.interval(0.95))
+'''
 
 def bayes_n_known_var(
     d,
@@ -95,6 +113,25 @@ def bayes_n_known_var(
         "posterior": posterior
     }
 
+'''
+# absumptions of: 
+# normality of the difference 
+# independence among observations ( weak, they are trained on the same dataset)
+# variance of data UNknown
+results_unknown_var = bayes_n_unknown_var(
+    d=df_test["difference"],
+    mu_0=0.0,
+    kappa_0=1.0,
+    alpha_0=2.0,
+    beta_0=0.01)
+
+posterior_mu_unknown_var = results_unknown_var["posterior_mu"]
+posterior_sigma_sq = results_unknown_var["posterior_sigma_sq"]
+
+print("Posterior mean:", posterior_mu_unknown_var.mean())
+print("Posterior std:", posterior_mu_unknown_var.std())
+print("95% credible interval:",posterior_mu_unknown_var.interval(0.95))
+'''
 
 def correlation_sensitivity(
     d, 
@@ -176,3 +213,21 @@ def correlation_sensitivity(
     plt.show()
 
     return sensitivity
+
+'''
+# analysis of different values of rho (correlation coefficient among observations)
+from src.functions.bayesian_inference_functions import correlation_sensitivity
+
+rho_values = [0.00, 0.05, 0.10, 0.20, 0.30, 0.50, 0.70, 0.90]
+delta = 0.01 
+sensitivity = correlation_sensitivity(
+    d=df_test["difference"],
+    rho_values=rho_values,
+    mu_0=0.0,
+    tau_0_sq=1**2,
+    rope= delta
+)
+
+print(sensitivity.round(4))
+'''
+
