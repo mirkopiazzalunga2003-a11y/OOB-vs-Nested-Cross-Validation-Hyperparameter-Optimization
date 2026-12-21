@@ -44,6 +44,9 @@ def fit_hierarchical_model(
     # name of output file
     name,
 
+    # determinism of rho or not 
+    rho = "deterministic",
+
     # number of samples for each chain
     draws=2000,
 
@@ -94,9 +97,6 @@ def fit_hierarchical_model(
     sigma_i_low = 0
     sigma_i_up = 1000 * Y.std(axis=1, ddof=1).mean()
 
-    alpha_rho = 1
-    beta_rho = max(k_fold, 3) - 2
-
     alpha_v_low = 0.5
     alpha_v_up = 5
 
@@ -109,33 +109,48 @@ def fit_hierarchical_model(
         # Global mean of the dataset-specific effects
         mu = pm.Uniform("mu",lower = mu_low, upper = mu_up)
         
-        # Dataset-specific variances
+        # Between-dataset standard deviation
         tau = pm.Uniform("tau",lower = tau_low, upper = tau_up)
 
-        # Between-dataset standard deviation
-        # tau = pm.HalfNormal("tau",sigma=sigma_tau)
-        
+        # Parameter of t student
         alpha_v = pm.Uniform("alpha_v",lower = alpha_v_low, upper = alpha_v_up)
         beta_v = pm.Uniform("beta_v",lower = beta_b_low, upper = beta_b_up)
 
         v = pm.InverseGamma("v", alpha = alpha_v, beta = beta_v)
 
         # Construct dataset-specific means
-        mu_i = pm.StudentT("mu_i",mu=mu,sigma = tau,nu=v, shape = D)
+        # mu_i = pm.StudentT("mu_i",mu=mu,sigma = tau,nu=v, shape = D)
         
+        # for a better convergence, the model still the same
+        z = pm.StudentT("z",mu=0,sigma=1,nu=v,shape=D)
+
+        mu_i = pm.Deterministic("mu_i",mu + tau * z)
+
         # Dataset-specific variances
         sigma_i = pm.Uniform("sigma_i",lower = sigma_i_low, upper = sigma_i_up, shape = D)
 
         sigma2_i = pm.Deterministic("sigma2_i", sigma_i**2)
 
-        rho = pm.Beta("rho_i",alpha=alpha_rho,beta=beta_rho,shape=D)
+        # correlation within repetitions
+        if rho == "deterministic": 
+            rho = 1 / (k_fold - 1)
 
-        # Build dataset-specific correlation matrices
-        R = (
-            (1 - rho[:, None, None]) * pt.eye(m)
-            + rho[:, None, None] * pt.ones((m, m))
-        )
+            # Build dataset-specific correlation matrices
+            R = (
+                (1 - rho) * pt.eye(m)
+                + rho * pt.ones((m, m))
+            )
 
+            # Replicate the same correlation matrix across datasets
+            R = pt.broadcast_to(R, (D, m, m))
+        else: 
+            rho = pm.Uniform("rho",lower=-1 / (m - 1),upper=1)
+            # Build dataset-specific correlation matrices
+            R = (
+                (1 - rho) * pt.eye(m)
+                + rho * pt.ones((m, m))
+            )
+       
         # Build covariance matrices
         Sigma = sigma2_i[:, None, None] * R
 
@@ -168,7 +183,7 @@ def fit_hierarchical_model(
 
     file_path = os.path.join(
         output_path,
-        f"{metric}_{k_fold}_hierarchical_model_{name}.pkl"
+        f"{metric}_k{k_fold}_hierarchical_model_{name}.pkl"
     )
 
     with open(file_path, "wb") as f:
@@ -185,6 +200,12 @@ def fit_hierarchical_model(
 # Calculate observed standard deviations by dataset
 observed_sd = np.std(Y, axis=1)
 # Calculate replicated standard deviations by dataset
+with model:
+    pm.sample_posterior_predictive(
+        idata,
+        extend_inferencedata=True,
+        random_seed=123
+    )
 replicated_sd = (
     idata.posterior_predictive["y_obs"]
     .values
@@ -264,6 +285,56 @@ print("95% interval:", np.quantile(
     latent_between_sd, [0.025, 0.975]
 ))
 
+tau_samples = idata.posterior["tau"].values.flatten()
+
+plt.figure(figsize=(8, 4))
+plt.hist(tau_samples**2, bins=40, density=True)
+plt.axvline(np.median(tau_samples)**2, linestyle="--", label="Posterior median")
+plt.xlabel("tau")
+plt.ylabel("Density")
+plt.legend()
+plt.show()
+
+# RHO I 
+rho_samples = idata.posterior["rho_i"].values
+
+print("Posterior rho_i median:")
+print(np.median(rho_samples, axis=(0, 1)))
+
+print("Posterior rho_i 95% interval:")
+print(np.quantile(rho_samples, [0.025, 0.975], axis=(0, 1)))
+
+effective_n = 50 / (
+    1 + 49 * rho_samples
+)
+
+print("Effective sample size median:")
+print(np.median(effective_n, axis=(0, 1)))
+
+# Plot posterior distributions of rho_i
+rho_samples = idata.posterior["rho_i"].values
+
+plt.figure(figsize=(10, 5))
+
+for i, dataset in enumerate(datasets):
+    samples = rho_samples[:, :, i].flatten()
+    plt.hist(
+        samples,
+        bins=40,
+        density=True,
+        histtype="step",
+        linewidth=1.5,
+        label=dataset
+    )
+
+plt.axvline(0.25, color="black", linestyle="--", label="Prior mean")
+
+plt.xlabel("rho_i")
+plt.ylabel("Density")
+plt.legend(bbox_to_anchor=(1.05, 1), loc="upper left")
+plt.tight_layout()
+plt.show()
+
 
 # --------------- validate prior parameters ------------------------
 
@@ -283,7 +354,7 @@ plt.axvline(upper, linestyle=":")
 
 plt.axvline(0, color="black", linewidth=1)
 
-plt.xlabel(r"$\mu$")
+plt.xlabel("mu")
 plt.ylabel("Posterior density")
 plt.title("Posterior distribution of global mean")
 plt.legend()
@@ -315,9 +386,27 @@ plt.errorbar(
 
 plt.axvline(0, linestyle="--", linewidth=1)
 plt.yticks(y, datasets)
-plt.xlabel(r"$\mu_i$")
+plt.xlabel("mu_i")
 plt.ylabel("Dataset")
 plt.title("Posterior means by dataset (95% credible intervals)")
 plt.tight_layout()
 plt.show()
+
 '''
+
+
+# spunti paper 
+# - inserire valori p deterministici 
+# - usare valori 
+'''
+#data rescaling, to have homogenous scale among all dsets
+stdX = np.mean(np.std(diff,1)) #we scale all the data by the mean of the standard deviation of data sets
+x = diff/stdX
+rope=rope/stdX
+
+#to avoid numerical problems with zero variance
+for i in range(0,len(x)):
+    if np.std(x[i,:])==0:
+        x[i,:]=x[i,:]+np.random.normal(0,np.min(1/1000000000,np.abs(np.mean(x[i,:])/100000000)))
+'''
+# - vedi implementazione gerarchicahttps://github.com/BayesianTestsML/tutorial/blob/master/Python/bayesiantests.py

@@ -461,39 +461,37 @@ idata = fit_hierarchical_model(
     df_test=df_test,
     k_fold=k_fold,
     metric=metric,
-    name="baseline"
+    tune=1000,
+    name="rho_estimate"
 )
 
 # ---- read posterior models already done ---- 
-name = "  "
-with open(f"results/bayesian_inference/{metric}_{k_fold}hierarchical_model_{name}.pkl", "rb") as f:
+name = "rho_deterministic_better_sampling"
+with open(f"results/bayesian_inference/{metric}_k{k_fold}_hierarchical_model_{name}.pkl", "rb") as f:
     idata = pickle.load(f)
 
 # ----- bayesian diagnosis ----
 
-# Summarize posterior estimates 
-summary_est = az.summary(
-        idata,
-        var_names=["mu", "tau", "mu_i", "sigma2_i","rho_i"],
-        ci_prob=0.95, 
-        round_to=4)
-print(summary_est)
-
-# diagnostic to check the convergence 
+# Summarize posterior estimates and diagnostic to check the convergence 
 summary = az.summary(
-    idata,
-    var_names=["mu", "mu_i", "tau", "sigma_i","rho_i"],
-    kind="diagnostics"
-)
+        idata,
+        round_to=4,
+        kind="all")
+print(summary[["mean","sd","ess_bulk", "ess_tail", "r_hat","mcse_mean"]])
 
 # R_hat better closer to 1, worse going upper 1.01
 # ess bulk, number of independent samples in the center of the distribution 
 # ess tail, number of independent samples in the tails
-print("Convergence diagnostics:")
-print(summary[["ess_bulk", "ess_tail", "r_hat"]])
+# mcse_mean, monte carlo error 
+
+# divergences
+print(
+    "Divergences:",
+    int(idata.sample_stats["diverging"].sum())
+)
 
 # Inspect the sampling traces
-# also plot pairs adding two variables 
+# also other possibilities at the same time 
 az.plot_trace(
     idata,
     var_names=["mu"]
@@ -501,11 +499,20 @@ az.plot_trace(
 plt.tight_layout()
 plt.show()
 
-
+# plot pairs 
 az.plot_pair(
     idata,
-    var_names=["mu", "tau2"]
+    var_names=["mu", "tau"],
+    visuals={
+        "divergence": True,
+        "scatter": True,
+        "contour":True,
+        "credible_interval":True
+    },
+    marginal=True
 )
+
+
 # ------------posterior predictive check ------------------------
 
 # Compare observed and replicated data
@@ -518,7 +525,6 @@ az.plot_ppc_dist(
 plt.tight_layout()
 plt.show()
 # ------------ HDI ---------------------  
-datasets = df_test["dataset"].unique()
 
 # Posterior predictive samples
 pp_samples = idata.posterior_predictive["y_obs"]
@@ -579,9 +585,7 @@ print(df_coverage)
 
 # ---- ROPE bands ------
 
-# NCV variability threshold 
-# Estimate within-dataset standard error
-
+# NCV variability threshold : within-dataset standard error mean
 within_var = df_test.groupby("dataset")[metric_cols[0]].var().mean()
 number_of_experiments = 50 
 ncv_std = np.sqrt(within_var / number_of_experiments)
@@ -629,6 +633,7 @@ plt.fill_between(x, y, alpha=0.2)
 
 plt.axvline(mu_mean, linestyle="--", label="Posterior mean")
 plt.axvline(0, linestyle="--", color="red")
+plt.xlim(-0.021,0.021)
 
 plt.axvspan(
     rope_lower,
@@ -649,82 +654,103 @@ plt.legend()
 plt.grid(alpha=0.2)
 plt.show()
 
-
-
 # ---- ggplot -----
 plot_posterior = pd.DataFrame({
     "x": x,
     "density": y
 })
 
+p_mu_above_rope = np.mean(posterior_samples > rope_upper)
+
+p_mu_below_rope = np.mean(posterior_samples < rope_lower)
+
 plot_parameters = pd.DataFrame({
     "mu_mean": [mu_mean],
     "rope_lower": [rope_lower],
     "rope_upper": [rope_upper],
-    "p_rope": [p_rope]
+    "p_rope": [p_rope],
+    "p_mu_above_rope": [p_mu_above_rope],
+    "p_mu_below_rope": [p_mu_below_rope]
 })
+
 
 with localconverter(pandas2ri.converter):
     globalenv["plot_posterior"] = pandas2ri.py2rpy(plot_posterior)
     globalenv["plot_parameters"] = pandas2ri.py2rpy(plot_parameters)
 r("""
+
     library(ggplot2)
-    p_posterior <- ggplot(
+
+    ggplot(
         plot_posterior,
         aes(x = x, y = density)
     ) +
-
         geom_rect(
             data = plot_parameters,
             aes(
                 xmin = rope_lower,
                 xmax = rope_upper,
                 ymin = -Inf,
-                ymax = Inf
+                ymax = Inf,
+                fill = "ROPE"
             ),
             inherit.aes = FALSE,
-            fill = "green",
             alpha = 0.15
         ) +
-
         geom_area(
-            fill = "#4472C4",
-            alpha = 0.2
+            aes(fill = "Posterior"),
+            alpha = 0.20
         ) +
-
         geom_line(
-            color = "#4472C4",
+            aes(color = "Posterior"),
             linewidth = 0.9
         ) +
-
         geom_vline(
             data = plot_parameters,
-            aes(xintercept = mu_mean),
-            linetype = "dashed",
+            aes(
+                xintercept = mu_mean,
+                linetype = "Posterior mean"
+            ),
+            color = "#4472C4",
             linewidth = 0.7
         ) +
-
         geom_vline(
             xintercept = 0,
-            color = "red",
             linetype = "dashed",
+            color = "red",
             linewidth = 0.7
         ) +
-
         geom_vline(
             data = plot_parameters,
             aes(xintercept = rope_lower),
-            color = "darkgreen",
-            linetype = "dotted"
+            color = "#799c6e",
+            linetype = "dotted",
+            linewidth = 0.7
         ) +
-
         geom_vline(
             data = plot_parameters,
             aes(xintercept = rope_upper),
-            color = "darkgreen",
-            linetype = "dotted"
+            color = "#799c6e",
+            linetype = "dotted",
+            linewidth = 0.7
         ) +
-
+        scale_fill_manual(
+            name = NULL,
+            values = c(
+                "Posterior" = "#4472C4",
+                "ROPE" = "#799c6e"
+            ),
+            breaks = c("Posterior", "ROPE")
+        ) +
+        scale_color_manual(
+            name = NULL,
+            values = c("Posterior" = "#4472C4"),
+            guide = "none"
+        ) +
+        scale_linetype_manual(
+            name = NULL,
+            values = c("Posterior mean" = "dashed")
+        ) +
         labs(
             title = paste0(
                 "Posterior distribution | P(ROPE) = ",
@@ -733,23 +759,25 @@ r("""
             x = "Mean difference (OOB - NCV)",
             y = "Posterior density"
         ) +
-
+        coord_cartesian(xlim = c(-0.021, 0.021)) +
         theme_minimal() +
-
         theme(
-            plot.title = element_text(
-                hjust = 0.5,
-                face = "bold"
-            )
-        ) 
+            legend.position = c(0.02, 0.98),
+            legend.justification = c(0, 1),
+            legend.background = element_rect(
+                fill = "white",
+                color = "grey80"
+            ),
+            legend.title = element_blank()
+        )
 
     ggsave(
         filename = file.path(output_dir, "posterior_rope.png"),
-        plot = p_posterior,
         width = 10,
         height = 5,
         dpi = 300
     )
+
 """)
 
 
@@ -833,7 +861,7 @@ r("""
                 ymax = Inf
             ),
             inherit.aes = FALSE,
-            fill = "green",
+            fill = "darkgreen",
             alpha = 0.15
         ) +
         geom_errorbar(
