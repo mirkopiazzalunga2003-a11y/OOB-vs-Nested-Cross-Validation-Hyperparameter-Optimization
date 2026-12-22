@@ -9,47 +9,36 @@ from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 
 # ------- General settings -------
-
 # define the hyperparameters and its configurations in order as you train the model
 
+# --- features ---
+#hyperparameter = "max_features"
+#parameter_order = ["log2", "sqrt", "0.1", "0.2", "0.3", "0.5", "0.7", "1.0"]
 
-# features
-'''
-hyperparameter = "max_features"
-parameter_order = ["log2", "sqrt", "0.1", "0.2", "0.3", "0.5", "0.7", "1.0"]
-'''
+# --- max samples ---
+#hyperparameter = "max_samples"
+#parameter_order = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, None]
 
-'''
-# max samples
-hyperparameter = "max_samples"
-parameter_order = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, None]
-'''
+# --- max deapth ---
+#hyperparameter = "max_depth"
+#parameter_order = [2, 3, 4, 5, 7, 10, 15, 20, 30,  None]
 
-'''
-# max deapth
-hyperparameter = "max_depth"
-parameter_order = [2, 3, 4, 5, 7, 10, 15, 20, 30,  None]
-'''
+# --- n_estimators ---
+#hyperparameter = "n_estimators"
+#parameter_order = [50,100,200,300,400,500,750,1000,1500]
 
-'''
-# n_estimators
-hyperparameter = "n_estimators"
-parameter_order = [50,100,200,300,400,500,750,1000,1500]
-'''
-
-# different combinations
+# --- different combinations ---
 hyperparameter = "different_combinations"
 parameter_order = None
 
 # select which k fold 
-kfold = "k2"
-#kfold = "k5"
+#kfold = "k2"
+kfold = "k5"
 #kfold = "k10"
 
 # read results 
 input_file = f"results/{kfold}/cluster_results_{hyperparameter}/all_configurations{kfold}.csv"
 all_config = pd.read_csv(input_file)
-
 
 # replace Nan with None 
 all_config = all_config.replace({np.nan: None})
@@ -59,40 +48,6 @@ output_dir = f"charts/{kfold}/{hyperparameter}"
 os.makedirs(output_dir, exist_ok=True)
 globalenv["output_dir"] = output_dir
 
-dataset_names = {
-    "10_7717_peerj_5665_dataYM2018_neuroblastoma_V2.csv":
-        "neuroblastoma_2018",
-
-    "dataset_Belgrade2021_pediatric_brain_tumor_plos_one_0259095_cleaned_V2.csv":
-        "pediatric_brain_tumors_Belgrade2021",
-
-    "dataset_Taipei2018_colorectal_cancer_EHRs_plos_one_0200893_final_cleaned.csv":
-        "colorectal_cancer_Taipei2018",
-
-    "journal.pone.0148699_S1_Text_Sepsis_SIRS_EDITED.csv":
-        "sepsis_SIRS_2015",
-
-    "journal.pone.0158570_S2File_depression_heart_failure.csv":
-        "depression_heart_failure_2016",
-
-    "journal.pone.0175818_S1Dataset_Spain_cardiac_arrest_EDITED_V2.csv":
-        "cardiac_arrest_Spain2017",
-
-    "Munich2019_dataset_plos_one_0221502_glioblastoma_dataset.csv":
-        "glioblastoma_Munich2019",
-
-    "sepsis_MIMIC_IV_github-com-yuyinglu2000-Sepsis-Mortality_data_after_cleaning_V2.csv":
-        "sepsis_mortality_MIMICIV",
-
-    "Takashi2019_diabetes_type1_dataset_preprocessed.csv":
-        "diabetes_type_one_2019",
-
-    "Utrecht2019_dataset_plos_one_0222717_s001.csv":
-        "dataset_Utrecht2019"
-}
-
-# Rename dataset identifiers in a DataFrame
-all_config["dataset_short"] = all_config["dataset"].replace(dataset_names)
 df = all_config.copy()
 
 # considering metrics 
@@ -104,7 +59,7 @@ parameter_oob_col = f"{hyperparameter}_oob"
 # ------- Spearman rho and Kendall tau -------
 
 # groupe based on 
-group_columns = ["dataset_short", "experiment", "fold"]
+group_columns = ["dataset", "experiment", "fold"]
 
 # rank the configurations
 df["rank_ncv"] = df.groupby(group_columns)[ncv_col].rank(ascending=False, method="average")
@@ -120,7 +75,7 @@ def compare_rankings(group):
 results_fold = df.groupby(group_columns).apply(compare_rankings).reset_index()
 
 results_dataset = (
-    results_fold.groupby("dataset_short")
+    results_fold.groupby("dataset")
     .agg(
         mean_spearman=("spearman_rho", "mean"),
         std_spearman=("spearman_rho", "std"),
@@ -134,32 +89,32 @@ print("\nOVERALL RESULTS")
 print(results_fold[["spearman_rho", "kendall_tau"]].describe())
 
 print("\nSpearman by dataset:")
-print(results_fold.groupby("dataset_short")["spearman_rho"].agg(["min", "median", "mean", "max"]))
+print(results_fold.groupby("dataset")["spearman_rho"].agg(["min", "median", "mean", "max"]))
 
 print("\nKendall by dataset:")
-print(results_fold.groupby("dataset_short")["kendall_tau"].agg(["min", "median", "mean", "max"]))
+print(results_fold.groupby("dataset")["kendall_tau"].agg(["min", "median", "mean", "max"]))
 
 
 # ------- Ranking agreement plots -------
 
 # prepar data for plot
-plot_data = results_fold[["dataset_short", "spearman_rho", "kendall_tau"]].melt(
-    id_vars="dataset_short", var_name="metric", value_name="value"
+plot_data = results_fold[["dataset", "spearman_rho", "kendall_tau"]].melt(
+    id_vars="dataset", var_name="metric", value_name="value"
 ).dropna(subset=["value"])
 
 # this change the order of plot, it doesn't follow the order of the next datasets
-# dataset_order = results_dataset.sort_values("mean_spearman")["dataset_short"].tolist()
+# dataset_order = results_dataset.sort_values("mean_spearman")["dataset"].tolist()
 
 # overall data
 overall = plot_data.copy()
 overall["dataset_plot"] = "Overall"
-plot_data["dataset_plot"] = plot_data["dataset_short"]
+plot_data["dataset_plot"] = plot_data["dataset"]
 plot_data = pd.concat([overall, plot_data], ignore_index=True)
 
 # add dataframe to r environment
 with localconverter(pandas2ri.converter):
     globalenv["plot_data"] = pandas2ri.py2rpy(plot_data)
-    globalenv["dataset_order"] = pandas2ri.py2rpy(pd.DataFrame({"dataset_short": results_dataset["dataset_short"].tolist()}))
+    globalenv["dataset_order"] = pandas2ri.py2rpy(pd.DataFrame({"dataset": results_dataset["dataset"].tolist()}))
 
 # r libraries
 ggplot2 = importr("ggplot2")
@@ -169,7 +124,7 @@ patchwork = importr("patchwork")
 r("""
     library(ggplot2)
     plot_data$dataset_plot <- factor(plot_data$dataset_plot,
-        levels = c("Overall", " ", dataset_order$dataset_short))
+        levels = c("Overall", " ", dataset_order$dataset))
 
     plot_data$metric <- factor(plot_data$metric,
         levels = c("spearman_rho", "kendall_tau"),
@@ -213,7 +168,7 @@ if parameter_order is not None and len(parameter_order) > 0:
 
     # statistics grouped by datasets, configuration
     bias_summary = (
-        bias_df.groupby(["dataset_short", parameter_ncv_col], dropna=False)["bias"]
+        bias_df.groupby(["dataset", parameter_ncv_col], dropna=False)["bias"]
         .agg(["mean", "std", "count"])
         .reset_index()
     )
@@ -242,7 +197,7 @@ if parameter_order is not None and len(parameter_order) > 0:
 
         p_bias <- ggplot(bias_summary,
             aes(x = parameter_value, y = mean,
-                        colour = dataset_short, group = dataset_short)) +
+                        colour = dataset, group = dataset)) +
             geom_line(linewidth = 0.8) +
             geom_point(size = 2) +
             geom_hline(yintercept = 0, linetype = "dashed", colour = "black") +
@@ -286,7 +241,7 @@ regret_df["selection_regret"] = (
 )
 
 regret_summary = (
-    regret_df.groupby("dataset_short")["selection_regret"]
+    regret_df.groupby("dataset")["selection_regret"]
     .agg(["mean", "std", "median", "max"])
     .reset_index()
 )
@@ -296,19 +251,19 @@ print(regret_summary)
 
 # ------- Selection regret plot data -------
 
-plot_regret = regret_df[["dataset_short", "selection_regret"]].dropna().copy()
+plot_regret = regret_df[["dataset", "selection_regret"]].dropna().copy()
 
 overall = plot_regret.copy()
 overall["dataset_plot"] = "Overall"
 
-plot_regret["dataset_plot"] = plot_regret["dataset_short"]
+plot_regret["dataset_plot"] = plot_regret["dataset"]
 
 plot_regret = pd.concat([overall, plot_regret], ignore_index=True)
 
 with localconverter(pandas2ri.converter):
     globalenv["plot_regret"] = pandas2ri.py2rpy(plot_regret)
     globalenv["dataset_order"] = pandas2ri.py2rpy(
-        pd.DataFrame({"dataset_short": df["dataset_short"].drop_duplicates().tolist()})
+        pd.DataFrame({"dataset": df["dataset"].drop_duplicates().tolist()})
     )
 
 # Selection regret boxplot
@@ -317,7 +272,7 @@ r("""
     library(ggplot2)
     plot_regret$dataset_plot <- factor(
         plot_regret$dataset_plot,
-        levels = c("Overall", " ", dataset_order$dataset_short)
+        levels = c("Overall", " ", dataset_order$dataset)
     )
 
     p_regret <- ggplot(
@@ -378,7 +333,7 @@ if parameter_order is not None and len(parameter_order) > 0:
     )
 
     agreement_summary = (
-        selection_df.groupby("dataset_short")["top1_agreement"]
+        selection_df.groupby("dataset")["top1_agreement"]
         .agg(["mean", "sum", "count"])
         .reset_index()
     )

@@ -12,11 +12,11 @@ from rpy2.robjects.conversion import localconverter
 from rpy2.robjects.packages import importr
 
 # ---- select which hyperaparameter ----
-# hyperparameter = "n_estimators"
-# hyperparameter = "max_features"
-# hyperparameter = "max_samples"
-# hyperparameter = "max_depth"
-hyperparameter = "different_combinations"
+#hyperparameter = "n_estimators"
+#hyperparameter = "max_features"
+#hyperparameter = "max_samples"
+hyperparameter = "max_depth"
+#hyperparameter = "different_combinations"
 
 # ---- select which k fold ---- 
 #kfold = "k2"
@@ -32,41 +32,10 @@ output_dir = f"charts/{kfold}/{hyperparameter}"
 os.makedirs(output_dir, exist_ok=True)
 globalenv["output_dir"] = output_dir
 
-# replace dataset names
-dataset_names = {
-    "10_7717_peerj_5665_dataYM2018_neuroblastoma_V2.csv":
-        "neuroblastoma_2018",
+# ------------------- Metrics estimation --------------------------
 
-    "dataset_Belgrade2021_pediatric_brain_tumor_plos_one_0259095_cleaned_V2.csv":
-        "pediatric_brain_tumors_Belgrade2021",
-
-    "dataset_Taipei2018_colorectal_cancer_EHRs_plos_one_0200893_final_cleaned.csv":
-        "colorectal_cancer_Taipei2018",
-
-    "journal.pone.0148699_S1_Text_Sepsis_SIRS_EDITED.csv":
-        "sepsis_SIRS_2015",
-
-    "journal.pone.0158570_S2File_depression_heart_failure.csv":
-        "depression_heart_failure_2016",
-
-    "journal.pone.0175818_S1Dataset_Spain_cardiac_arrest_EDITED_V2.csv":
-        "cardiac_arrest_Spain2017",
-
-    "Munich2019_dataset_plos_one_0221502_glioblastoma_dataset.csv":
-        "glioblastoma_Munich2019",
-
-    "sepsis_MIMIC_IV_github-com-yuyinglu2000-Sepsis-Mortality_data_after_cleaning_V2.csv":
-        "sepsis_mortality_MIMICIV",
-
-    "Takashi2019_diabetes_type1_dataset_preprocessed.csv":
-        "diabetes_type_one_2019",
-
-    "Utrecht2019_dataset_plos_one_0222717_s001.csv":
-        "dataset_Utrecht2019"
-}
-
-# Rename dataset identifiers in a DataFrame
-all_metrics["dataset"] = all_metrics["dataset"].replace(dataset_names)
+# Select performance metrics, excluding computational metrics
+computational_metrics = ["energy_wh", "emissions_g_co2eq", "duration_s"]
 
 mean_metrics = (
     all_metrics
@@ -75,10 +44,6 @@ mean_metrics = (
     .mean(numeric_only=True)
     .reset_index()
 )
-# ------------------- Metrics estimation --------------------------
-
-# Select performance metrics, excluding computational metrics
-computational_metrics = ["energy_wh", "emissions_g_co2eq", "duration_s"]
 
 metric_cols = [
     col for col in mean_metrics.columns
@@ -110,8 +75,8 @@ with localconverter(pandas2ri.converter):
     globalenv["summary_data"] = pandas2ri.py2rpy(summary_data)
 
 # Load R plotting library
-#ggplot2 = importr("ggplot2")
-#patchwork = importr("patchwork")
+ggplot2 = importr("ggplot2")
+patchwork = importr("patchwork")
 
 # plot for comutational metrics 
 
@@ -140,7 +105,7 @@ with localconverter(pandas2ri.converter):
 # combined chart 
 r("""
     library(ggplot2)
-    library(pathwork)
+
     if (!dir.exists(output_dir)) {
         dir.create(output_dir, recursive = TRUE)
     }
@@ -454,6 +419,7 @@ metric_cols = [
 df_test = all_metrics[["dataset"] + metric_cols].copy()
 df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
 
+all_metrics[all_metrics.isna().any(axis=1)]
 
 # ---- bayesian posterior distribution ---- 
 
@@ -462,7 +428,7 @@ idata = fit_hierarchical_model(
     k_fold=k_fold,
     metric=metric,
     tune=1000,
-    name="rho_estimate"
+    name="rho_deterministic_better_sampling"
 )
 
 # ---- read posterior models already done ---- 

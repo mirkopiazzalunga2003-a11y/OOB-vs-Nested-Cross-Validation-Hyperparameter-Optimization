@@ -379,8 +379,38 @@ if not DATA_FILE.is_file():
 
 df = pd.read_csv(DATA_FILE)
 
-# save the first 3 letters as a referal for the results
-dataset_name = DATA_FILE.stem[:20].lower()
+# replace dataset names
+dataset_names = {
+    "10_7717_peerj_5665_dataYM2018_neuroblastoma_V2.csv":
+        "neuroblastoma_2018",
+
+    "dataset_Belgrade2021_pediatric_brain_tumor_plos_one_0259095_cleaned_V2.csv":
+        "pediatric_brain_tumors_Belgrade2021",
+
+    "dataset_Taipei2018_colorectal_cancer_EHRs_plos_one_0200893_final_cleaned.csv":
+        "colorectal_cancer_Taipei2018",
+
+    "journal.pone.0148699_S1_Text_Sepsis_SIRS_EDITED.csv":
+        "sepsis_SIRS_2015",
+
+    "journal.pone.0158570_S2File_depression_heart_failure.csv":
+        "depression_heart_failure_2016",
+
+    "journal.pone.0175818_S1Dataset_Spain_cardiac_arrest_EDITED_V2.csv":
+        "cardiac_arrest_Spain2017",
+
+    "Munich2019_dataset_plos_one_0221502_glioblastoma_dataset.csv":
+        "glioblastoma_Munich2019",
+
+    "sepsis_MIMIC_IV_github-com-yuyinglu2000-Sepsis-Mortality_data_after_cleaning_V2.csv":
+        "sepsis_mortality_MIMICIV",
+
+    "Takashi2019_diabetes_type1_dataset_preprocessed.csv":
+        "diabetes_type_one_2019",
+
+    "Utrecht2019_dataset_plos_one_0222717_s001.csv":
+        "dataset_Utrecht2019"
+}
 
 # ----------------- run the experiment --------------------------
 target_name = df.columns[-1]
@@ -800,8 +830,17 @@ all_metrics = all_metrics.sort_values(
     ["experiment"]
 ).reset_index(drop=True)
 
+# Rename dataset identifiers in a DataFrame
+all_metrics["full_name_dataset"] = all_metrics["dataset"]
+all_metrics["dataset"] = all_metrics["dataset"].replace(dataset_names)
+
+all_config["full_name_dataset"] = all_config["dataset"]
+all_config["dataset"] = all_config["dataset"].replace(dataset_names)
 
 # ------------------- SAVE TEMPORARY RESULTS -------------------
+
+# save the first 3 letters as a referal for the results
+dataset_name = DATA_FILE.stem[:20].lower()
 
 TEMP_DIR = RESULTS_DIR / "partial"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
