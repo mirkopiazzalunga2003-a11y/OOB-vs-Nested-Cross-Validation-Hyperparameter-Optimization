@@ -133,7 +133,7 @@ def fit_hierarchical_model(
 
         # correlation within repetitions
         if rho == "deterministic": 
-            rho = 1 / (k_fold - 1)
+            rho = 1 / k_fold
 
             # Build dataset-specific correlation matrices
             R = (
