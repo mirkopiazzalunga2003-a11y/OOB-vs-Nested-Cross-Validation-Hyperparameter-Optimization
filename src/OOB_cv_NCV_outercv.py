@@ -77,7 +77,7 @@ n_stime = 2
 # nested cross validation
 # nested k fold 
 inner_k = 5 
-outer_k = 2
+outer_k = 5
 
 # outer cv for out-of-sample performances
 outer_cv = KFold(n_splits = outer_k,shuffle = False) 

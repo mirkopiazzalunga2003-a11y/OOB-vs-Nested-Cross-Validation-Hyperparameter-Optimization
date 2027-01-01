@@ -15,12 +15,13 @@ from rpy2.robjects.packages import importr
 #hyperparameter = "n_estimators"
 #hyperparameter = "max_features"
 #hyperparameter = "max_samples"
-hyperparameter = "max_depth"
-#hyperparameter = "different_combinations"
+#hyperparameter = "max_depth"
+hyperparameter = "different_combinations"
 
 # ---- select which k fold ---- 
 #kfold = "k2"
-kfold = "k5"
+#kfold = "k5"
+kfold = "k7"
 #kfold = "k10"
 
 # read all the csv 

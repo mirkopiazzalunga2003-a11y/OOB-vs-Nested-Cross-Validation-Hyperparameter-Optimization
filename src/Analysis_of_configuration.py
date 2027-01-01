@@ -33,7 +33,8 @@ parameter_order = None
 
 # select which k fold 
 #kfold = "k2"
-kfold = "k5"
+#kfold = "k5"
+kfold = "k7"
 #kfold = "k10"
 
 # read results 
