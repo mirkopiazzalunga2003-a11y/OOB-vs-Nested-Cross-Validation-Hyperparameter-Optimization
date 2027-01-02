@@ -183,7 +183,7 @@ def fit_hierarchical_model(
 
     file_path = os.path.join(
         output_path,
-        f"{metric}_k{k_fold}_hierarchical_model_{name}.pkl"
+        f"{metric}_k{k_fold}_{name}.pkl"
     )
 
     with open(file_path, "wb") as f:
