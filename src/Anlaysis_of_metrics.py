@@ -423,20 +423,19 @@ df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
 all_metrics[all_metrics.isna().any(axis=1)]
 
 # ---- bayesian posterior distribution ---- 
-name = "rho estiamte"
-rho = "estimate"
+name = "rho_0"
 idata = fit_hierarchical_model(
     df_test=df_test,
     k_fold=k_fold,
     metric=metric,
-    rho = rho,
+    rho = 0,
     tune=1000,
     name=name
 )
 
 # ---- read posterior models already done ---- 
 name = "rho_deterministic_better_sampling"
-with open(f"results/bayesian_inference/{metric}_k{k_fold}_hierarchical_model_{name}.pkl", "rb") as f:
+with open(f"results/bayesian_inference/{metric}_k{k_fold}_{name}.pkl", "rb") as f:
     idata = pickle.load(f)
 
 # ----- bayesian diagnosis ----
@@ -444,7 +443,7 @@ with open(f"results/bayesian_inference/{metric}_k{k_fold}_hierarchical_model_{na
 # Summarize posterior estimates and diagnostic to check the convergence 
 summary = az.summary(
         idata,
-        round_to=4,
+        round_to=2,
         kind="all")
 print(summary[["mean","sd","ess_bulk", "ess_tail", "r_hat","mcse_mean"]])
 
@@ -463,7 +462,7 @@ print(
 # also other possibilities at the same time 
 az.plot_trace(
     idata,
-    var_names=["mu"]
+    var_names=["rho"]
 )
 plt.tight_layout()
 plt.show()
@@ -479,6 +478,14 @@ az.plot_pair(
         "credible_interval":True
     },
     marginal=True
+)
+
+az.plot_pair(
+    idata,
+    var_names=["mu", "tau", "v", "alpha_v", "beta_v","rho"],
+    visuals={"divergence": True, "scatter": True},
+    marginal=True,
+    marginal_kind="kde"
 )
 
 

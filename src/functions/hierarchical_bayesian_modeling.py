@@ -44,8 +44,8 @@ def fit_hierarchical_model(
     # name of output file
     name,
 
-    # determinism of rho or not, "deterministic" "estimate"
-    rho = "deterministic",
+    # determinism of rho or not, None = estimated
+    rho = None,
 
     # number of samples for each chain
     draws=2000,
@@ -87,13 +87,21 @@ def fit_hierarchical_model(
     ]):
         raise ValueError("Datasets must have the same number of observations.")
 
-    # Set prior hyperparameters
+    # Set prior parameters
+    # prior defined based on the paper : Benavoli et al.
+    # Time for a Change: a Tutorial for Comparing Multiple Classifiers Through Bayesian Analysis
+    # https://jmlr.org/papers/volume18/16-305/16-305.pdf
+
+    # mu prior, setted base on support of metric
     if metric == "MCC": 
         mu_low = -2
         mu_up = 2
     else : 
         mu_low = -1
         mu_up = 1
+
+    # with value greater than 1, the distribution of mu will be concentrated at 0 
+    a_mu = 1
 
     tau_low = 0
     tau_up = 1000 * np.std(Y.mean(axis=1), ddof=1)
@@ -111,8 +119,12 @@ def fit_hierarchical_model(
     with pm.Model() as model:
 
         # Global mean of the dataset-specific effects
-        mu = pm.Uniform("mu",lower = mu_low, upper = mu_up)
-        
+        x_mu = pm.Beta("x_mu", alpha=a_mu, beta=a_mu)
+        mu = pm.Deterministic(
+            "mu",
+            mu_low + (mu_up - mu_low) * x_mu
+        )
+                
         # Between-dataset standard deviation
         tau = pm.Uniform("tau",lower = tau_low, upper = tau_up)
 
@@ -135,21 +147,21 @@ def fit_hierarchical_model(
 
         sigma2_i = pm.Deterministic("sigma2_i", sigma_i**2)
 
-        # correlation within repetitions
-        if rho == "deterministic": 
-            rho = 1 / k_fold
-
-            # Build dataset-specific correlation matrices
+        # Correlation within repetitions
+        if rho is not None:
             R = (
                 (1 - rho) * pt.eye(m)
                 + rho * pt.ones((m, m))
             )
-
-            # Replicate the same correlation matrix across datasets
             R = pt.broadcast_to(R, (D, m, m))
-        else: 
-            rho = pm.Uniform("rho",lower=-1 / (m - 1),upper=1)
-            # Build dataset-specific correlation matrices
+
+        else:
+            rho = pm.Uniform(
+                "rho",
+                lower=-1 / (m - 1),
+                upper=1
+            )
+
             R = (
                 (1 - rho) * pt.eye(m)
                 + rho * pt.ones((m, m))
