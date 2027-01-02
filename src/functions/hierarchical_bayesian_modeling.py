@@ -44,7 +44,7 @@ def fit_hierarchical_model(
     # name of output file
     name,
 
-    # determinism of rho or not 
+    # determinism of rho or not, "deterministic" "estimate"
     rho = "deterministic",
 
     # number of samples for each chain
@@ -88,8 +88,12 @@ def fit_hierarchical_model(
         raise ValueError("Datasets must have the same number of observations.")
 
     # Set prior hyperparameters
-    mu_low = -1
-    mu_up = 1
+    if metric == "MCC": 
+        mu_low = -2
+        mu_up = 2
+    else : 
+        mu_low = -1
+        mu_up = 1
 
     tau_low = 0
     tau_up = 1000 * np.std(Y.mean(axis=1), ddof=1)

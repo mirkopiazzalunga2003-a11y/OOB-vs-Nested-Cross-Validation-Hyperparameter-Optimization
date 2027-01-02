@@ -423,13 +423,15 @@ df_test["difference"] = df_test[metric_cols[1]] - df_test[metric_cols[0]]
 all_metrics[all_metrics.isna().any(axis=1)]
 
 # ---- bayesian posterior distribution ---- 
-
+name = "rho estiamte"
+rho = "estimate"
 idata = fit_hierarchical_model(
     df_test=df_test,
     k_fold=k_fold,
     metric=metric,
+    rho = rho,
     tune=1000,
-    name="rho_deterministic_better_sampling"
+    name=name
 )
 
 # ---- read posterior models already done ---- 
